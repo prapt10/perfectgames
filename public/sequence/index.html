@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Perfect Games">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="/sequence/style.css?v=18">
+<link rel="stylesheet" href="/sequence/style.css?v=19">
 </head>
 <body>
 
@@ -46,6 +46,18 @@
         <span class="pill">👥 2–6 players</span>
         <span class="pill">🤖 Smart bots</span>
         <span class="pill">⚡ No sign-up</span>
+      </div>
+
+      <div id="savedSeatCard" class="saved-seat-card hidden">
+        <div>
+          <strong>Saved game on this device</strong>
+          <p>Rejoin as <b id="savedSeatName"></b> · Room <b id="savedSeatRoom"></b></p>
+          <small>Seat access is remembered in this browser. Don’t use on a shared device.</small>
+        </div>
+        <div class="saved-seat-actions">
+          <button id="btnRestoreSeat" type="button" class="primary small">Rejoin</button>
+          <button id="btnForgetSeat" type="button" class="ghost small">Forget</button>
+        </div>
       </div>
 
       <div class="name-row">
@@ -77,11 +89,11 @@
         <div class="mode-reconnect-row">
           <label for="joinTokenInput">Reconnect token <span>(optional)</span></label>
           <input id="joinTokenInput" maxlength="128" placeholder="Paste your personal reconnect token" autocomplete="off" spellcheck="false">
-          <p>To rejoin an ongoing game, use your original player name and token.</p>
+          <p>Each token belongs to one player. To rejoin, use that player’s original name and personal token.</p>
         </div>
       </div>
 
-      <p class="mode-foot">No downloads · nothing stored · rooms vanish when you leave</p>
+      <p class="mode-foot">No downloads or sign-up · saved seat stays in this browser · rooms vanish when everyone leaves</p>
     </div>
   </section>
 
@@ -237,6 +249,6 @@
 <script src="/shared/pwa.js"></script>
 <script src="/shared/icons.js?v=6"></script>
 <script src="/shared/sound.js?v=8"></script>
-<script src="/sequence/app.js?v=23"></script>
+<script src="/sequence/app.js?v=26"></script>
 </body>
 </html>

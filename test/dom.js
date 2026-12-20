@@ -82,8 +82,8 @@ function mkState(overrides = {}) {
   return Object.assign({
     t: 'state', code: 'ABCDEF', gameType: 'sequence', phase: 'playing', you: 's1', hostId: 's1',
     seats: [
-      { id: 's1', name: 'Tester', isBot: false, skill: 'pro', connected: true, autoPilot: false, team: 0, handCount: 6 },
-      { id: 'b1', name: 'Nova (bot)', isBot: true, skill: 'pro', connected: true, autoPilot: false, team: 1, handCount: 6 },
+      { id: 's1', name: 'Tester', isBot: false, skill: 'pro', connected: true, autoPilot: false, team: 0 },
+      { id: 'b1', name: 'Nova (bot)', isBot: true, skill: 'pro', connected: true, autoPilot: false, team: 1 },
     ],
     teams: [['Tester'], ['Nova (bot)']],
     seqNeeded: 2, seqCount: [0, 0], deckCount: 80, discardCount: 4, locked: [],
@@ -102,17 +102,26 @@ console.log('DOM smoke tests');
 
 // 0. first page (mode select)
 ok(!document.querySelector('#modeView').classList.contains('hidden'), 'first page: mode view visible on load');
+window.localStorage.setItem('perfectgames.sequence.savedSeat', JSON.stringify({ room: 'SAVED1', name: 'Host', token: 'saved-host-token' }));
+window.startFlow();
+ok(!document.querySelector('#savedSeatCard').classList.contains('hidden') && document.querySelector('#savedSeatName').textContent === 'Host', 'saved seat is offered after reopening the game on the same browser');
+document.querySelector('#btnRestoreSeat').click();
+const savedJoin = MockWS.inst.sent.find(m => m.t === 'join' && m.room === 'SAVED1');
+ok(savedJoin && savedJoin.name === 'Host' && savedJoin.token === 'saved-host-token', 'Rejoin uses the locally remembered room, player name, and token');
+document.querySelector('#btnForgetSeat').click();
+ok(window.localStorage.getItem('perfectgames.sequence.savedSeat') === null, 'Forget removes locally remembered seat credentials');
 ok(!!document.querySelector('#btnBots') && !!document.querySelector('#btnFriends'), 'first page: both play modes present');
 ok(document.querySelectorAll('#miniBoard i').length === 100, 'first page: mini board art rendered');
 
 // 0c. join by room code (first page)
 ok(!!document.querySelector('#joinCodeInput'), 'first page has room-code join input');
 ok(!!document.querySelector('#joinTokenInput'), 'room-code join offers an optional reconnect token field');
+ok(document.querySelector('.mode-reconnect-row p').textContent.includes('Each token belongs to one player'), 'room-code join clarifies that reconnect tokens are seat-specific');
 document.querySelector('#modeName').value = 'Alice';
 document.querySelector('#joinCodeInput').value = 'ABC123';
 document.querySelector('#joinTokenInput').value = 'saved-seat-token';
 document.querySelector('#joinCodeBtn').click();
-const jmsg = MockWS.inst.sent.find(s => s.t === 'join');
+const jmsg = MockWS.inst.sent.find(s => s.t === 'join' && s.room === 'ABC123');
 ok(!!jmsg && jmsg.room === 'ABC123', 'join with room code sent (' + (jmsg && jmsg.room) + ')');
 ok(jmsg && jmsg.name === 'Alice' && jmsg.token === 'saved-seat-token', 'room-code join sends the entered player name and reconnect token');
 
@@ -179,12 +188,21 @@ ok(document.querySelectorAll('.team-group').length === 2, 'two team groups rende
 ok(document.querySelectorAll('.tg-members .prow').length === 4, 'all 4 players shown inside team groups');
 
 // 2. game render
-MockWS.emit(mkState({ rejoinToken: 'server-token-abc' }));
+MockWS.emit(mkState({ rejoinToken: 'server-token-abc', rejoinCredentials: [
+  { seatId: 's1', name: 'Tester', token: 'server-token-abc' },
+  { seatId: 's2', name: 'Friend', token: 'friend-token-xyz' },
+] }));
 ok(document.querySelector('#gameView') && !document.querySelector('#gameView').classList.contains('hidden'), 'game view visible');
 document.querySelector('.panel-tabs button[data-tab="chat"]').click();
 ok(document.querySelector('#voiceRecordButton') && document.querySelector('#voiceRecordButton').textContent === 'Hold to record', 'ongoing Sequence chat offers a hold-to-record voice message button');
 ok(document.querySelector('.voice-message-note').textContent.includes('release to send'), 'voice message controls explain hold-to-record behavior');
 document.querySelector('.panel-tabs button[data-tab="players"]').click();
+ok(!!document.querySelector('.host-recovery-card') && document.querySelector('.host-recovery-card').textContent.includes('friend-token-xyz'), 'host can see every human player’s personal recovery credentials');
+document.querySelector('[aria-label="Copy Friend reconnect token"]').click();
+ok(window.copiedTexts.at(-1) === 'friend-token-xyz', 'host can copy another player’s seat-specific token');
+document.querySelector('[aria-label="Copy Friend rejoin link"]').click();
+ok(new URL(window.copiedTexts.at(-1)).searchParams.get('p') === 'friend-token-xyz', 'host can copy the matching player-specific rejoin URL');
+ok(!document.querySelector('#panelBody').textContent.includes('undefined cards'), 'Players tab omits card-count tags when the server provides no count');
 ok(!!document.querySelector('#panelBody .room-code-card') && document.querySelector('#panelBody .room-code-card').textContent.includes('ABCDEF'), 'room code appears at the bottom of the Players tab during play');
 document.querySelector('#panelBody .room-code-copy').click();
 ok(window.copiedTexts.at(-1) === 'ABCDEF', 'room code in the Players tab copies on tap');
@@ -193,6 +211,8 @@ const personalUrl = new URL(personalLink.href);
 const displayedToken = document.querySelector('.room-detail-row code').textContent;
 ok(personalUrl.searchParams.get('r') === 'ABCDEF' && personalUrl.searchParams.get('p') === displayedToken, 'personal link contains the room code and matching reconnect token');
 ok(displayedToken === 'server-token-abc', 'client displays the reconnect token issued for its server seat');
+const persistedSeat = JSON.parse(window.localStorage.getItem('perfectgames.sequence.savedSeat'));
+ok(persistedSeat && persistedSeat.room === 'ABCDEF' && persistedSeat.name === 'Tester' && persistedSeat.token === 'server-token-abc', 'active player’s own seat is automatically remembered on this browser');
 ok(personalLink.getAttribute('target') == null, 'personal rejoin link opens in the same tab to reclaim the seat');
 document.querySelector('[data-copy-kind="token"]').click();
 ok(window.copiedTexts.at(-1) === displayedToken, 'reconnect token copies from the Players tab');

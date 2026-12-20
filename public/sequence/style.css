@@ -250,6 +250,16 @@ input { font: inherit; color: var(--text); }
 .mode-card .mc-title { font-weight: 900; font-size: 18px; letter-spacing: 0.02em; }
 .mode-card .mc-sub { color: var(--muted); font-size: 12.8px; line-height: 1.45; }
 .mode-foot { color: var(--muted); font-size: 12.5px; }
+.saved-seat-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: min(600px, 100%); margin: 0 auto 20px; padding: 12px 14px; text-align: left;
+  border: 1px solid rgba(246, 196, 83, 0.36); border-radius: 13px;
+  background: linear-gradient(120deg, rgba(246, 196, 83, 0.12), rgba(255,255,255,0.035));
+}
+.saved-seat-card strong { color: var(--gold2); font-size: 13px; }
+.saved-seat-card p { margin: 3px 0; color: var(--text); font-size: 12px; }
+.saved-seat-card small { color: var(--muted); font-size: 10px; }
+.saved-seat-actions { display: flex; flex: none; gap: 7px; }
 
 /* join by room code (first page) */
 .mode-or {
@@ -1686,6 +1696,17 @@ input { font: inherit; color: var(--text); }
   line-height: 1.45;
   text-align: left;
 }
+.host-recovery-card {
+  display: grid; gap: 8px; margin: 12px 0; padding: 11px;
+  border: 1px solid rgba(246, 196, 83, 0.3); border-radius: 12px;
+  background: rgba(246, 196, 83, 0.055);
+}
+.host-recovery-card > strong { color: var(--gold2); font-size: 11px; letter-spacing: 0.05em; }
+.host-recovery-card > p { color: #ffcf8a; font-size: 10.5px; line-height: 1.4; }
+.host-recovery-seat { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid var(--line); }
+.host-recovery-seat > strong { font-size: 12px; }
+.host-recovery-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.host-recovery-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 10px; }
 .sequence-cell {
   border-color: var(--seq-color, #ffe36e) !important;
   outline: 3px solid var(--seq-color, #ffe36e);

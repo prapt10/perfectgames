@@ -243,6 +243,11 @@ function viewerState(room, viewerSeatId) {
   st.you = viewerSeatId;
   const viewerSeat = seatOf(room, viewerSeatId);
   st.rejoinToken = viewerSeat && !viewerSeat.isBot ? viewerSeat.token : null;
+  if (room.type === 'sequence' && !room.local && room.game && viewerSeatId === room.hostId) {
+    st.rejoinCredentials = room.seats
+      .filter(seat => !seat.isBot && seat.token)
+      .map(seat => ({ seatId: seat.id, name: seat.name, token: seat.token }));
+  }
   if (room.type === 'ludo') {
     st.hand = [];
     st.yourTurn = room.game ? room.game.phase === 'playing' && st.turn === viewerSeatId : false;

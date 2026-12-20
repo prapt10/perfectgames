@@ -7,6 +7,7 @@ const COLORS = ['#ff5b5b', '#4d9fff', '#34d399', '#f6c453', '#c084fc', '#fb923c'
 const TEAM_NAMES = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange'];
 const SUIT_SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const RED_SUITS = { H: 1, D: 1 };
+const SAVED_SEAT_KEY = 'perfectgames.sequence.savedSeat';
 
 const S = {
   ws: null,
@@ -48,6 +49,7 @@ const S = {
   voiceTimer: null,
   voiceShouldSend: false,
   voicePlayback: null,
+  savedSeat: null,
 };
 
 /* ================= websocket ================= */
@@ -268,9 +270,13 @@ function startFlow() {
       S.name = ($('#nameInput').value || guessName()).trim();
       wsSend({ t: 'join', room: S.code, name: S.name, token: S.token });
     });
-    $('#modalNote').textContent = 'Joining room ' + code + ' — no sign-up needed.';
+    $('#modalNote').textContent = S.token
+      ? 'This personal token belongs to one player. Enter that player’s original name to reclaim their seat.'
+      : 'Joining room ' + code + ' — no sign-up needed.';
   } else {
-    // fresh visit → show the mode-select first page
+    // fresh visit: offer recovery from this browser's locally saved seat
+    S.savedSeat = loadSavedSeat();
+    showSavedSeatCard();
     $('#modeView').classList.remove('hidden');
   }
 }
@@ -368,10 +374,11 @@ function startWithBots() {
 
 function leaveToMenu() {
   cancelVoiceRecording();
+  forgetSavedSeat(false);
   if (S.voicePlayback) { try { S.voicePlayback.pause(); } catch (_) {} S.voicePlayback = null; }
   Snd.stopMusic();
   try { S.ws.close(); } catch (e) { /* noop */ }
-  S.code = null; S.seatId = null; S.st = null; S.selUid = null; S.pending = null;
+  S.code = null; S.seatId = null; S.token = null; S.st = null; S.selUid = null; S.pending = null;
   S.passLock = false;
   history.replaceState(null, '', location.pathname);
   ['modeView', 'lobbyView', 'gameView', 'winnerOverlay', 'gameOverBar',
@@ -415,8 +422,10 @@ function handle(m) {
     S.pendingSequenceFirst = null;
     S.sequenceSubmitting = false;
     S.code = m.code;
+    S.seatId = m.you;
     if (m.rejoinToken) S.token = m.rejoinToken;
     else if (!S.token) S.token = makeToken();
+    saveOwnSeat(m);
     syncUrl();
     ['modeView', 'botModal', 'friendsModal', 'hotseatModal'].forEach(id => $('#' + id).classList.add('hidden'));
     if (prev && m.moveNo !== prev.moveNo && m.lastAction) onMove(m.lastAction);
@@ -485,13 +494,58 @@ function cleanLink() {
   return location.origin + '/sequence?r=' + S.code; // no token — safe to share
 }
 
-function personalRejoinUrl() {
+function personalRejoinUrl(seatToken = S.token) {
   const url = new URL(location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('r', S.code);
-  if (S.token) url.searchParams.set('p', S.token);
+  if (seatToken) url.searchParams.set('p', seatToken);
   return url.toString();
+}
+
+function loadSavedSeat() {
+  try {
+    const seat = JSON.parse(window.localStorage.getItem(SAVED_SEAT_KEY) || 'null');
+    if (!seat || !/^[A-Z0-9]{6}$/.test(seat.room || '') || !seat.name || !seat.token) return null;
+    return { room: seat.room, name: String(seat.name).slice(0, 16), token: String(seat.token).slice(0, 128) };
+  } catch (_) { return null; }
+}
+
+function saveOwnSeat(state) {
+  if (!state || state.gameType !== 'sequence' || state.isLocal || !state.rejoinToken || !state.code) return;
+  const seat = state.seats.find(player => player.id === state.you);
+  if (!seat || !seat.name) return;
+  const saved = { room: state.code, name: seat.name, token: state.rejoinToken };
+  try { window.localStorage.setItem(SAVED_SEAT_KEY, JSON.stringify(saved)); } catch (_) { return; }
+  S.savedSeat = saved;
+}
+
+function showSavedSeatCard(saved = S.savedSeat) {
+  const card = $('#savedSeatCard');
+  if (!card) return;
+  if (!saved) { card.classList.add('hidden'); return; }
+  $('#savedSeatName').textContent = saved.name;
+  $('#savedSeatRoom').textContent = saved.room;
+  card.classList.remove('hidden');
+}
+
+function forgetSavedSeat(notify = true) {
+  try { window.localStorage.removeItem(SAVED_SEAT_KEY); } catch (_) {}
+  S.savedSeat = null;
+  showSavedSeatCard(null);
+  if (notify) toast('Saved seat forgotten on this browser.');
+}
+
+function restoreSavedSeat() {
+  const saved = S.savedSeat || loadSavedSeat();
+  if (!saved) return;
+  S.savedSeat = saved;
+  S.code = saved.room;
+  S.name = saved.name;
+  S.token = saved.token;
+  const message = { t: 'join', room: saved.room, name: saved.name, token: saved.token };
+  if (S.ws && S.ws.readyState === 1) wsSend(message);
+  else { S.pending = message; toast('Connecting…'); }
 }
 
 /* ================= actions & sounds ================= */
@@ -1280,7 +1334,7 @@ function renderPanel() {
           ${s.id === S.st.you ? '<span class="tag you">You</span>' : ''}
           ${s.isBot ? `<span class="tag bot">${s.skill === 'chill' ? 'Chill' : 'Pro'}</span>` : ''}
           ${s.autoPilot ? '<span class="tag afk">Auto</span>' : ''}
-          <span class="tag">${s.handCount} cards</span>
+          ${Number.isFinite(s.handCount) ? `<span class="tag">${s.handCount} cards</span>` : ''}
           ${canRename ? `<button class="skill-btn rename-btn" data-rename="${esc(s.id)}" title="Change ${esc(s.name)}'s name">✎ Rename</button>` : ''}
         </span>`;
       body.appendChild(row);
@@ -1297,6 +1351,48 @@ function renderPanel() {
         if (seat.id === S.st.you) S.name = clean;
       };
     });
+    const credentials = S.st.rejoinCredentials;
+    if (Array.isArray(credentials) && credentials.length > 1) {
+      const credentialCard = document.createElement('section');
+      credentialCard.className = 'host-recovery-card';
+      const heading = document.createElement('strong');
+      heading.textContent = 'PLAYER RECOVERY · HOST ONLY';
+      const caution = document.createElement('p');
+      caution.textContent = 'These credentials can reclaim seats. Share each player’s link only with that player.';
+      credentialCard.append(heading, caution);
+      const copyCredential = (label, value) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ghost room-copy-mini';
+        button.title = 'Copy ' + label;
+        button.setAttribute('aria-label', 'Copy ' + label);
+        button.innerHTML = iconSVG('copy', 14);
+        button.onclick = () => copyText(value).then(ok => toast(ok ? label + ' copied' : 'Could not copy ' + label + '.'));
+        return button;
+      };
+      for (const credential of credentials) {
+        const seatCard = document.createElement('div');
+        seatCard.className = 'host-recovery-seat';
+        const name = document.createElement('strong');
+        name.textContent = credential.name;
+        seatCard.appendChild(name);
+        const tokenRow = document.createElement('div');
+        tokenRow.className = 'host-recovery-row';
+        const token = document.createElement('code');
+        token.textContent = credential.token;
+        tokenRow.append(token, copyCredential(credential.name + ' reconnect token', credential.token));
+        seatCard.appendChild(tokenRow);
+        const url = personalRejoinUrl(credential.token);
+        const linkRow = document.createElement('div');
+        linkRow.className = 'host-recovery-row';
+        const link = document.createElement('code');
+        link.textContent = url;
+        linkRow.append(link, copyCredential(credential.name + ' rejoin link', url));
+        seatCard.appendChild(linkRow);
+        credentialCard.appendChild(seatCard);
+      }
+      body.appendChild(credentialCard);
+    }
     if (S.st.phase !== 'lobby' && S.code) {
       const roomCard = document.createElement('div');
       roomCard.className = 'room-code-card';
@@ -1699,6 +1795,8 @@ function wire() {
   $('#joinCodeBtn').onclick = joinWithCode;
   $('#joinCodeInput').onkeydown = e => { if (e.key === 'Enter') joinWithCode(); };
   $('#joinTokenInput').onkeydown = e => { if (e.key === 'Enter') joinWithCode(); };
+  $('#btnRestoreSeat').onclick = restoreSavedSeat;
+  $('#btnForgetSeat').onclick = () => forgetSavedSeat(true);
 
   $('#btnSound').onclick = () => {
     S.soundOn = !S.soundOn;
