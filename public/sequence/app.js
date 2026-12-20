@@ -35,12 +35,19 @@ const S = {
   passLock: false,      // hotseat: hold the pass-the-device screen until OK
   pendingSequenceFirst: null,
   sequenceSubmitting: false,
-  voiceJoined: false,
+  voiceAudio: new Map(),
+  voiceHoldActive: false,
   voiceStarting: false,
-  voiceMuted: false,
+  voiceRecording: false,
+  voiceSending: false,
   voiceError: '',
   voiceStream: null,
-  voicePeers: new Map(),
+  voiceRecorder: null,
+  voiceChunks: [],
+  voiceStartedAt: 0,
+  voiceTimer: null,
+  voiceShouldSend: false,
+  voicePlayback: null,
 };
 
 /* ================= websocket ================= */
@@ -60,7 +67,7 @@ function connect() {
   };
   S.ws.onmessage = e => { try { handle(JSON.parse(e.data)); } catch (err) { console.error(err); } };
   S.ws.onclose = () => {
-    leaveVoice(false);
+    cancelVoiceRecording();
     if (S.code && S.st && S.st.phase === 'lobby') { /* lobby seat freed; try reclaim */ }
     showConnBanner();
     const delay = Math.min(800 * Math.pow(1.6, S.retries++), 6000);
@@ -72,178 +79,179 @@ function wsSend(obj) {
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj));
 }
 
-/* ================= live voice chat (Sequence only) ================= */
+/* ================= hold-to-record voice messages ================= */
 
-function voiceAvailable() {
-  return !!(window.navigator && window.navigator.mediaDevices && window.navigator.mediaDevices.getUserMedia && window.RTCPeerConnection);
+const MAX_VOICE_SECONDS = 15;
+const MAX_VOICE_BASE64 = 160000;
+
+function voiceRecordingSupported() {
+  return !!(window.navigator && window.navigator.mediaDevices && window.navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 }
 
-async function joinVoice() {
-  if (S.voiceJoined || S.voiceStarting) return;
-  if (!voiceAvailable()) {
-    S.voiceError = 'Live voice is not supported here. Use a current browser over HTTPS.';
+function voiceMessageContext() {
+  return !!(S.st && S.st.gameType === 'sequence' && S.st.phase === 'playing' && !S.st.isLocal);
+}
+
+async function startVoiceRecording() {
+  if (S.voiceHoldActive || S.voiceStarting || S.voiceRecording || S.voiceSending) return;
+  if (!voiceRecordingSupported()) {
+    S.voiceError = 'Voice recording is unavailable in this browser. Use a current browser over HTTPS.';
     if (S.tab === 'chat') renderPanel();
     return;
   }
+  if (!voiceMessageContext()) return;
+  S.voiceHoldActive = true;
   S.voiceStarting = true;
   S.voiceError = '';
-  if (S.tab === 'chat') renderPanel();
+  if (S.tab === 'chat') updateVoiceRecordUi();
+  let stream;
   try {
-    const stream = await window.navigator.mediaDevices.getUserMedia({
+    stream = await window.navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
-    if (!S.st || S.st.gameType !== 'sequence' || S.st.phase !== 'playing' || S.st.isLocal || !S.ws || S.ws.readyState !== 1) {
+    if (!S.voiceHoldActive || !voiceMessageContext() || !S.ws || S.ws.readyState !== 1) {
       stream.getTracks().forEach(track => track.stop());
+      S.voiceStarting = false;
+      if (!S.voiceHoldActive && voiceMessageContext()) S.voiceError = 'Microphone ready. Hold again to record.';
+      if (S.tab === 'chat') updateVoiceRecordUi();
       return;
     }
     S.voiceStream = stream;
-    S.voiceJoined = true;
-    S.voiceMuted = false;
-    S.voiceError = '';
-    wsSend({ t: 'voicePresence', enabled: true });
-    if (S.tab === 'chat') renderPanel();
-    syncVoiceFromState(S.st);
+    const formats = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    const supportedType = formats.find(type => window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(type));
+    const options = { audioBitsPerSecond: 48000 };
+    if (supportedType) options.mimeType = supportedType;
+    const recorder = new window.MediaRecorder(stream, options);
+    S.voiceRecorder = recorder;
+    S.voiceChunks = [];
+    S.voiceShouldSend = false;
+    S.voiceStartedAt = Date.now();
+    recorder.ondataavailable = event => { if (event.data && event.data.size) S.voiceChunks.push(event.data); };
+    recorder.onerror = () => {
+      S.voiceError = 'Recording failed. Check microphone access and try again.';
+      S.voiceShouldSend = false;
+      stopVoiceRecording(true);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(S.voiceChunks, { type: recorder.mimeType || (S.voiceChunks[0] && S.voiceChunks[0].type) || 'audio/webm' });
+      const shouldSend = S.voiceShouldSend;
+      const elapsed = Date.now() - S.voiceStartedAt;
+      S.voiceChunks = [];
+      S.voiceRecorder = null;
+      S.voiceRecording = false;
+      S.voiceShouldSend = false;
+      if (S.voiceTimer) clearTimeout(S.voiceTimer);
+      S.voiceTimer = null;
+      if (S.voiceStream) S.voiceStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+      S.voiceStream = null;
+      if (shouldSend && elapsed >= 450 && blob.size) uploadVoiceBlob(blob);
+      else if (shouldSend && elapsed < 450) S.voiceError = 'Hold a little longer to record a message.';
+      if (S.tab === 'chat') renderPanel();
+    };
+    recorder.start();
+    S.voiceStarting = false;
+    S.voiceRecording = true;
+    S.voiceTimer = setTimeout(() => stopVoiceRecording(false), MAX_VOICE_SECONDS * 1000);
+    if (S.tab === 'chat') updateVoiceRecordUi();
   } catch (err) {
+    if (stream) stream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+    S.voiceStream = null;
+    S.voiceHoldActive = false;
+    S.voiceStarting = false;
+    S.voiceRecording = false;
     S.voiceError = err && err.name === 'NotAllowedError'
       ? 'Microphone permission was denied. Allow access and try again.'
-      : 'Could not start voice chat. Check your microphone and try again.';
+      : 'Could not start recording. Check your microphone and try again.';
     toast(S.voiceError, true);
-  } finally {
-    S.voiceStarting = false;
     if (S.tab === 'chat') renderPanel();
   }
 }
 
-function leaveVoice(sendPresence = true) {
-  const wasActive = S.voiceJoined || S.voiceStarting;
-  if (sendPresence && wasActive) wsSend({ t: 'voicePresence', enabled: false });
-  S.voiceJoined = false;
-  S.voiceStarting = false;
-  S.voiceMuted = false;
-  if (S.voiceStream) S.voiceStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
-  S.voiceStream = null;
-  [...S.voicePeers.keys()].forEach(closeVoicePeer);
-  if (S.tab === 'chat' && S.st) renderPanel();
-}
-
-function toggleVoiceMute() {
-  if (!S.voiceJoined) return;
-  S.voiceMuted = !S.voiceMuted;
-  if (S.voiceStream) S.voiceStream.getAudioTracks().forEach(track => { track.enabled = !S.voiceMuted; });
+function stopVoiceRecording(cancel = false) {
+  S.voiceHoldActive = false;
+  if (S.voiceTimer) clearTimeout(S.voiceTimer);
+  S.voiceTimer = null;
+  if (S.voiceRecorder && S.voiceRecorder.state !== 'inactive') {
+    S.voiceShouldSend = !cancel;
+    try { S.voiceRecorder.stop(); } catch (_) {}
+  } else if (cancel && S.voiceStream) {
+    S.voiceStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+    S.voiceStream = null;
+  }
   if (S.tab === 'chat') renderPanel();
 }
 
-function sendVoiceSignal(to, signal) {
-  wsSend({ t: 'voiceSignal', to, signal });
+function cancelVoiceRecording() {
+  S.voiceHoldActive = false;
+  S.voiceShouldSend = false;
+  if (S.voiceTimer) clearTimeout(S.voiceTimer);
+  S.voiceTimer = null;
+  if (S.voiceRecorder && S.voiceRecorder.state !== 'inactive') {
+    try { S.voiceRecorder.stop(); } catch (_) {}
+  } else {
+    if (S.voiceStream) S.voiceStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+    S.voiceStream = null;
+    S.voiceStarting = false;
+    S.voiceRecording = false;
+  }
 }
 
-function ensureVoicePeer(remoteId, makeOffer) {
-  const existing = S.voicePeers.get(remoteId);
-  if (existing) return existing;
-  if (!S.voiceJoined || !window.RTCPeerConnection) return null;
-  const pc = new window.RTCPeerConnection({
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+function uploadVoiceBlob(blob) {
+  if (!S.ws || S.ws.readyState !== 1 || !voiceMessageContext()) {
+    S.voiceError = 'Could not send the recording. Rejoin the game and try again.';
+    if (S.tab === 'chat') renderPanel();
+    return;
+  }
+  S.voiceSending = true;
+  S.voiceError = '';
+  if (S.tab === 'chat') renderPanel();
+  const reader = new window.FileReader();
+  reader.onerror = () => {
+    S.voiceSending = false;
+    S.voiceError = 'Could not prepare the voice message. Try again.';
+    if (S.tab === 'chat') renderPanel();
+  };
+  reader.onload = () => {
+    const dataUrl = String(reader.result || '');
+    const comma = dataUrl.indexOf(',');
+    const audio = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+    if (!audio || audio.length > MAX_VOICE_BASE64) {
+      S.voiceSending = false;
+      S.voiceError = 'Recording is too large to send. Try a shorter message.';
+      toast(S.voiceError, true);
+      if (S.tab === 'chat') renderPanel();
+      return;
+    }
+    wsSend({ t: 'voiceMessage', mime: (blob.type || 'audio/webm').split(';')[0], audio });
+    S.voiceSending = false;
+    if (S.tab === 'chat') renderPanel();
+  };
+  reader.readAsDataURL(blob);
+}
+
+function handleVoiceMessage(message, isHistory = false) {
+  if (!S.st || !message || !message.id) return;
+  S.voiceAudio.set(message.id, { mime: message.mime, audio: message.audio });
+  while (S.voiceAudio.size > 6) S.voiceAudio.delete(S.voiceAudio.keys().next().value);
+  if (!S.st.chat.some(entry => entry.id === message.id)) S.st.chat.push({
+    id: message.id, type: 'voice', name: message.name, at: message.at,
   });
-  const peer = { pc, audio: null, candidates: [] };
-  S.voicePeers.set(remoteId, peer);
-  if (S.voiceStream) S.voiceStream.getTracks().forEach(track => pc.addTrack(track, S.voiceStream));
-  pc.onicecandidate = event => {
-    if (event.candidate) {
-      const candidate = event.candidate.toJSON ? event.candidate.toJSON() : {
-        candidate: event.candidate.candidate,
-        sdpMid: event.candidate.sdpMid,
-        sdpMLineIndex: event.candidate.sdpMLineIndex,
-      };
-      sendVoiceSignal(remoteId, { kind: 'candidate', candidate });
+  if (S.tab === 'chat') renderPanel();
+  if (!isHistory && message.fromSeatId !== S.st.you) {
+    let player = [...document.querySelectorAll('audio[data-voice-id]')].find(audio => audio.dataset.voiceId === message.id);
+    if (!player) {
+      player = document.createElement('audio');
+      player.dataset.voiceId = message.id;
+      player.src = `data:${message.mime};base64,${message.audio}`;
     }
-  };
-  pc.ontrack = event => {
-    let mount = document.getElementById('voiceAudioMount');
-    if (!mount) {
-      mount = document.createElement('div');
-      mount.id = 'voiceAudioMount';
-      mount.className = 'voice-audio-mount';
-      document.body.appendChild(mount);
-    }
-    if (!peer.audio) {
-      peer.audio = document.createElement('audio');
-      peer.audio.autoplay = true;
-      peer.audio.playsInline = true;
-      peer.audio.setAttribute('aria-label', 'Live voice from ' + ((S.st.seats.find(s => s.id === remoteId) || {}).name || 'player'));
-      mount.appendChild(peer.audio);
-    }
-    if (event.streams && event.streams[0]) peer.audio.srcObject = event.streams[0];
-    else if (window.MediaStream) peer.audio.srcObject = new window.MediaStream([event.track]);
-    const playResult = peer.audio.play();
-    if (playResult && playResult.catch) playResult.catch(() => {});
-  };
-  pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') closeVoicePeer(remoteId);
-  };
-  if (makeOffer) createVoiceOffer(remoteId, peer);
-  return peer;
-}
-
-async function createVoiceOffer(remoteId, peer) {
-  try {
-    const offer = await peer.pc.createOffer();
-    await peer.pc.setLocalDescription(offer);
-    sendVoiceSignal(remoteId, { kind: 'offer', description: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
-  } catch (err) {
-    closeVoicePeer(remoteId);
+    if (S.voicePlayback && S.voicePlayback !== player) { try { S.voicePlayback.pause(); } catch (_) {} }
+    S.voicePlayback = player;
+    try {
+      const playing = player.play();
+      if (playing && playing.catch) playing.catch(() => toast('Voice message received — tap play to listen.'));
+    } catch (_) { toast('Voice message received — tap play to listen.'); }
   }
-}
-
-async function handleVoiceSignal(message) {
-  if (!S.voiceJoined || !S.st || !message.from || !message.signal) return;
-  const remote = S.st.seats.find(s => s.id === message.from && s.voiceActive && s.connected && !s.isBot);
-  if (!remote) return;
-  const peer = ensureVoicePeer(remote.id, false);
-  if (!peer) return;
-  const signal = message.signal;
-  try {
-    if ((signal.kind === 'offer' || signal.kind === 'answer') && signal.description) {
-      await peer.pc.setRemoteDescription(signal.description);
-      if (signal.kind === 'offer') {
-        const answer = await peer.pc.createAnswer();
-        await peer.pc.setLocalDescription(answer);
-        sendVoiceSignal(remote.id, { kind: 'answer', description: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
-      }
-      while (peer.candidates.length) await peer.pc.addIceCandidate(peer.candidates.shift());
-    } else if (signal.kind === 'candidate' && signal.candidate) {
-      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(signal.candidate);
-      else peer.candidates.push(signal.candidate);
-    }
-  } catch (err) {
-    closeVoicePeer(remote.id);
-  }
-}
-
-function closeVoicePeer(remoteId) {
-  const peer = S.voicePeers.get(remoteId);
-  if (!peer) return;
-  S.voicePeers.delete(remoteId);
-  try { peer.pc.close(); } catch (_) {}
-  if (peer.audio) {
-    peer.audio.srcObject = null;
-    peer.audio.remove();
-  }
-}
-
-function syncVoiceFromState(state) {
-  if (!state || state.gameType !== 'sequence' || state.isLocal || state.phase !== 'playing') {
-    if (S.voiceJoined || S.voiceStarting || S.voicePeers.size) leaveVoice(!!(S.voiceJoined || S.voiceStarting));
-    return;
-  }
-  if (!S.voiceJoined) {
-    [...S.voicePeers.keys()].forEach(closeVoicePeer);
-    return;
-  }
-  const active = state.seats.filter(s => s.id !== state.you && !s.isBot && s.connected && s.voiceActive);
-  const activeIds = new Set(active.map(s => s.id));
-  [...S.voicePeers.keys()].forEach(id => { if (!activeIds.has(id)) closeVoicePeer(id); });
-  for (const seat of active) ensureVoicePeer(seat.id, String(state.you).localeCompare(String(seat.id)) < 0);
 }
 
 /* ================= flow ================= */
@@ -359,6 +367,8 @@ function startWithBots() {
 }
 
 function leaveToMenu() {
+  cancelVoiceRecording();
+  if (S.voicePlayback) { try { S.voicePlayback.pause(); } catch (_) {} S.voicePlayback = null; }
   Snd.stopMusic();
   try { S.ws.close(); } catch (e) { /* noop */ }
   S.code = null; S.seatId = null; S.st = null; S.selUid = null; S.pending = null;
@@ -397,6 +407,11 @@ function handle(m) {
   if (m.t === 'state') {
     const prev = S.st;
     S.st = m;
+    if (!voiceMessageContext()) cancelVoiceRecording();
+    if (prev && prev.code !== m.code) {
+      S.voiceAudio.clear();
+      if (S.voicePlayback) { try { S.voicePlayback.pause(); } catch (_) {} S.voicePlayback = null; }
+    }
     S.pendingSequenceFirst = null;
     S.sequenceSubmitting = false;
     S.code = m.code;
@@ -423,7 +438,6 @@ function handle(m) {
     if (m.phase === 'playing') Snd.startMusic();
     else Snd.stopMusic();
     render();
-    syncVoiceFromState(m);
     hideConnBanner();
   } else if (m.t === 'chat') {
     const previousChat = S.st.chat || [];
@@ -437,8 +451,10 @@ function handle(m) {
     }
     S.st.lastChatN = m.chat ? m.chat.length : 0;
     if (S.tab === 'chat') renderPanel();
-  } else if (m.t === 'voiceSignal') {
-    handleVoiceSignal(m);
+  } else if (m.t === 'voiceMessage') {
+    handleVoiceMessage(m.message);
+  } else if (m.t === 'voiceHistory') {
+    (m.messages || []).forEach(message => handleVoiceMessage(message, true));
   } else if (m.t === 'error') {
     S.sequenceSubmitting = false;
     S.pendingSequenceFirst = null;
@@ -1241,6 +1257,7 @@ function renderFeed() {
 /* ---------- side panel ---------- */
 
 function setTab(tab) {
+  if (tab !== 'chat' && S.voiceHoldActive) stopVoiceRecording(false);
   S.tab = tab;
   document.querySelectorAll('.panel-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   renderPanel();
@@ -1353,45 +1370,59 @@ function renderPanel() {
   }
 }
 
+function updateVoiceRecordUi() {
+  const status = document.querySelector('.voice-message-status');
+  const button = $('#voiceRecordButton');
+  if (!status || !button) return;
+  const supported = voiceRecordingSupported();
+  status.textContent = S.voiceError || (S.voiceStarting ? 'Requesting microphone…' : S.voiceRecording
+    ? 'Recording — release to send' : S.voiceSending ? 'Sending voice message…' : 'Hold to record a voice message');
+  button.disabled = !supported || S.voiceSending;
+  button.textContent = !supported ? 'Recording unavailable' : S.voiceSending ? 'Sending…' : S.voiceRecording ? '● Recording…' : 'Hold to record';
+  button.setAttribute('aria-pressed', String(S.voiceRecording));
+}
+
 function renderChat() {
   const body = $('#panelBody');
   body.innerHTML = '';
-  if (S.st.gameType === 'sequence' && S.st.phase === 'playing' && !S.st.isLocal) {
+  if (voiceMessageContext()) {
     const voiceBox = document.createElement('section');
-    voiceBox.className = 'voice-chat-card';
-    const activeCount = S.st.seats.filter(s => !s.isBot && s.connected && s.voiceActive).length;
+    voiceBox.className = 'voice-message-card';
     const voiceStatus = document.createElement('div');
-    voiceStatus.className = 'voice-chat-status';
-    voiceStatus.textContent = S.voiceError || (S.voiceStarting ? 'Requesting microphone access…' : S.voiceJoined
-      ? `Live voice on · ${Math.max(activeCount, 1)} player${Math.max(activeCount, 1) === 1 ? '' : 's'} connected`
-      : activeCount ? `${activeCount} player${activeCount === 1 ? '' : 's'} in voice chat` : 'Voice chat is off');
+    voiceStatus.className = 'voice-message-status';
+    voiceStatus.textContent = S.voiceError || (S.voiceStarting ? 'Requesting microphone…' : S.voiceRecording
+      ? 'Recording — release to send' : S.voiceSending ? 'Sending voice message…' : 'Hold to record a voice message');
     voiceBox.appendChild(voiceStatus);
-    const buttons = document.createElement('div');
-    buttons.className = 'voice-chat-buttons';
-    const joinButton = document.createElement('button');
-    joinButton.type = 'button';
-    joinButton.id = 'voiceJoinToggle';
-    joinButton.className = S.voiceJoined ? 'ghost small' : 'primary small';
-    joinButton.textContent = S.voiceStarting ? 'Connecting…' : S.voiceJoined ? 'Leave voice' : 'Join voice';
-    joinButton.disabled = S.voiceStarting;
-    joinButton.setAttribute('aria-pressed', String(S.voiceJoined));
-    joinButton.onclick = () => S.voiceJoined ? leaveVoice(true) : joinVoice();
-    buttons.appendChild(joinButton);
-    if (S.voiceJoined) {
-      const muteButton = document.createElement('button');
-      muteButton.type = 'button';
-      muteButton.id = 'voiceMuteToggle';
-      muteButton.className = 'ghost small';
-      muteButton.textContent = S.voiceMuted ? 'Unmute mic' : 'Mute mic';
-      muteButton.setAttribute('aria-pressed', String(S.voiceMuted));
-      muteButton.onclick = toggleVoiceMute;
-      buttons.appendChild(muteButton);
-    }
-    voiceBox.appendChild(buttons);
-    const privacy = document.createElement('div');
-    privacy.className = 'voice-chat-note';
-    privacy.textContent = 'Mic is used only after you join. Audio is not recorded; peer-to-peer voice may expose network details, and some firewalls can block it.';
-    voiceBox.appendChild(privacy);
+    const recordButton = document.createElement('button');
+    recordButton.type = 'button';
+    recordButton.id = 'voiceRecordButton';
+    recordButton.className = 'voice-record-button';
+    const supported = voiceRecordingSupported();
+    recordButton.disabled = !supported || S.voiceSending;
+    recordButton.textContent = !supported ? 'Recording unavailable' : S.voiceSending ? 'Sending…' : S.voiceRecording ? '● Recording…' : 'Hold to record';
+    recordButton.setAttribute('aria-label', 'Hold to record a voice message, release to send');
+    recordButton.setAttribute('aria-pressed', String(S.voiceRecording));
+    recordButton.onpointerdown = event => {
+      if (event.button != null && event.button !== 0) return;
+      event.preventDefault();
+      if (recordButton.setPointerCapture && event.pointerId != null) {
+        try { recordButton.setPointerCapture(event.pointerId); } catch (_) {}
+      }
+      startVoiceRecording();
+    };
+    recordButton.onpointerup = event => { event.preventDefault(); stopVoiceRecording(false); };
+    recordButton.onpointercancel = () => stopVoiceRecording(true);
+    recordButton.onkeydown = event => {
+      if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); startVoiceRecording(); }
+    };
+    recordButton.onkeyup = event => {
+      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); stopVoiceRecording(false); }
+    };
+    voiceBox.appendChild(recordButton);
+    const note = document.createElement('div');
+    note.className = 'voice-message-note';
+    note.textContent = 'Hold, speak, then release to send (up to 15 seconds). Voice messages play for the other players.';
+    voiceBox.appendChild(note);
     body.appendChild(voiceBox);
   }
   const log = document.createElement('div');
@@ -1399,9 +1430,28 @@ function renderChat() {
   const chat = S.st.chat || [];
   for (const c of chat) {
     const msg = document.createElement('div');
-    msg.className = 'msg' + (c.name === S.name ? ' me' : '');
+    msg.className = 'msg' + (c.name === S.name ? ' me' : '') + (c.type === 'voice' ? ' voice-msg' : '');
     const when = new Date(c.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    msg.innerHTML = `<span class="who">${esc(c.name)}</span><span class="when">${when}</span><br>${esc(c.text)}`;
+    if (c.type === 'voice') {
+      msg.innerHTML = `<span class="who">${esc(c.name)}</span><span class="when">${when}</span><br><span class="voice-msg-label">Voice message</span>`;
+      const clip = S.voiceAudio.get(c.id);
+      if (clip) {
+        const audio = document.createElement('audio');
+        audio.controls = true;
+        audio.preload = 'none';
+        audio.dataset.voiceId = c.id;
+        audio.setAttribute('aria-label', 'Voice message from ' + c.name);
+        audio.src = `data:${clip.mime};base64,${clip.audio}`;
+        msg.appendChild(audio);
+      } else {
+        const expired = document.createElement('span');
+        expired.className = 'voice-msg-expired';
+        expired.textContent = 'Audio no longer available';
+        msg.appendChild(expired);
+      }
+    } else {
+      msg.innerHTML = `<span class="who">${esc(c.name)}</span><span class="when">${when}</span><br>${esc(c.text)}`;
+    }
     log.appendChild(msg);
   }
   body.appendChild(log);
@@ -1640,13 +1690,15 @@ function wire() {
     const code = ($('#joinCodeInput').value || '').trim().toUpperCase();
     if (code.length < 4) { toast('Enter a valid room code.', true); Snd.error(); return; }
     S.code = code;
-    S.token = S.token || makeToken();
+    const enteredToken = ($('#joinTokenInput').value || '').trim();
+    S.token = enteredToken || makeToken();
     const msg = { t: 'join', room: code, name: modeName(), token: S.token };
     if (S.ws && S.ws.readyState === 1) wsSend(msg);
     else S.pending = msg;
   };
   $('#joinCodeBtn').onclick = joinWithCode;
   $('#joinCodeInput').onkeydown = e => { if (e.key === 'Enter') joinWithCode(); };
+  $('#joinTokenInput').onkeydown = e => { if (e.key === 'Enter') joinWithCode(); };
 
   $('#btnSound').onclick = () => {
     S.soundOn = !S.soundOn;

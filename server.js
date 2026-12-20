@@ -66,6 +66,7 @@ function createRoom(type) {
     hostId: null,
     game: null,         // engine state
     chat: [],
+    voiceMessages: [],
     botTimer: null,
     local: false,       // hotseat: all seats share this one device
     createdAt: Date.now(),
@@ -221,7 +222,6 @@ function pubState(room) {
       id: s.id, name: s.name, isBot: s.isBot, skill: s.skill,
       connected: s.isBot ? true : (room.local ? true : !!(s.ws && s.ws.readyState === 1)),
       autoPilot: !s.isBot && s.disconnected && !!room.game,
-      voiceActive: room.type === 'sequence' && !!s.voiceActive,
       team: s.team,
       color: room.type === 'ludo' ? ludo.colorFor(room.seats.length, room.seats.indexOf(s)) : undefined,
     })),
@@ -364,6 +364,9 @@ function sendTo(room, seatId) {
   const seat = seatOf(room, seatId);
   if (seat && !seat.isBot && seat.ws && seat.ws.readyState === 1) {
     seat.ws.send(JSON.stringify(viewerState(room, seatId)));
+    if (room.type === 'sequence' && room.game && room.game.phase === 'playing' && room.voiceMessages.length) {
+      seat.ws.send(JSON.stringify({ t: 'voiceHistory', messages: room.voiceMessages.map(message => ({ ...message })) }));
+    }
   }
 }
 
@@ -623,7 +626,6 @@ function tbStartTimers(room) {
 /* ---------------- game lifecycle ---------------- */
 
 function startGame(room) {
-  room.seats.forEach(s => { s.voiceActive = false; });
   const seats = room.seats.map(s => ({ id: s.id, name: s.name, isBot: s.isBot, skill: s.skill, team: s.team }));
   room.game = room.type === 'ludo' ? ludo.createGame({ seats })
     : room.type === 'uno' ? uno.createGame({ seats })
@@ -639,6 +641,7 @@ function startGame(room) {
     room.seats.forEach((s, i) => { s.team = room.game.seats[i].team; });
   }
   room.chat = [];
+  room.voiceMessages = [];
   endBotChain(room);
   if (room.type === 'drawguess') { dgStartTimers(room); return; }
   if (room.type === 'charades') { chStartTimers(room); return; }
@@ -714,6 +717,11 @@ wss.on('connection', (ws) => {
         if (!room) { sendErr(ws, 'Room not found. Double-check the code.'); return; }
         const name = sanitizeName(msg.name);
         const token = msg.token || null;
+        const tokenSeat = token ? room.seats.find(s => !s.isBot && s.token === token) : null;
+        if (room.game && tokenSeat && tokenSeat.name.trim().toLowerCase() !== name.trim().toLowerCase()) {
+          sendErr(ws, 'Player name must match the original seat name to rejoin this ongoing game.');
+          return;
+        }
 
         // reclaim own seat after a refresh: match reconnect token, then name
         let existing = token ? room.seats.find(s => !s.isBot && s.disconnected && s.token === token) : null;
@@ -1124,31 +1132,40 @@ wss.on('connection', (ws) => {
         tbSchedule(room);
         break;
       }
-      case 'voicePresence': {
-        if (!room || !mySeat || room.type !== 'sequence' || room.local) return;
-        const enabled = msg.enabled === true && !!room.game && room.game.phase === 'playing';
-        mySeat.voiceActive = enabled;
-        room.lastActive = Date.now();
-        broadcast(room);
-        break;
-      }
-      case 'voiceSignal': {
-        if (!room || !mySeat || room.type !== 'sequence' || room.local || !room.game || room.game.phase !== 'playing' || !mySeat.voiceActive) return;
-        const target = seatOf(room, String(msg.to || ''));
-        const signal = msg.signal;
-        if (!target || target.isBot || !target.voiceActive || !target.ws || target.ws.readyState !== 1 || !signal || typeof signal !== 'object') return;
-        let safeSignal = null;
-        if ((signal.kind === 'offer' || signal.kind === 'answer') && signal.description &&
-            signal.description.type === signal.kind && typeof signal.description.sdp === 'string' && signal.description.sdp.length <= 20000) {
-          safeSignal = { kind: signal.kind, description: { type: signal.kind, sdp: signal.description.sdp } };
-        } else if (signal.kind === 'candidate' && signal.candidate && typeof signal.candidate.candidate === 'string' && signal.candidate.candidate.length <= 4096) {
-          safeSignal = { kind: 'candidate', candidate: {
-            candidate: signal.candidate.candidate,
-            sdpMid: typeof signal.candidate.sdpMid === 'string' ? signal.candidate.sdpMid.slice(0, 128) : null,
-            sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
-          } };
+      case 'voiceMessage': {
+        if (!room || !mySeat || room.type !== 'sequence' || room.local || !room.game || room.game.phase !== 'playing') return;
+        const audio = typeof msg.audio === 'string' ? msg.audio : '';
+        const mime = typeof msg.mime === 'string' ? msg.mime.toLowerCase().split(';')[0].trim() : '';
+        const allowedMime = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav']);
+        if (!allowedMime.has(mime) || audio.length < 100 || audio.length > 160000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
+          sendErr(ws, 'That voice recording could not be sent. Record a shorter clip and try again.');
+          return;
         }
-        if (safeSignal) target.ws.send(JSON.stringify({ t: 'voiceSignal', from: mySeat.id, signal: safeSignal }));
+        const decoded = Buffer.from(audio, 'base64');
+        if (!decoded.length || decoded.length > 120000 || decoded.toString('base64') !== audio) {
+          sendErr(ws, 'That voice recording could not be sent. Record a shorter clip and try again.');
+          return;
+        }
+        const now = Date.now();
+        if (mySeat._lastVoiceMessage && now - mySeat._lastVoiceMessage < 1000) return;
+        mySeat._lastVoiceMessage = now;
+        const message = {
+          id: crypto.randomUUID(),
+          type: 'voice',
+          fromSeatId: mySeat.id,
+          name: mySeat.name,
+          at: now,
+          mime,
+          audio,
+        };
+        room.voiceMessages.push(message);
+        if (room.voiceMessages.length > 6) room.voiceMessages.shift();
+        room.chat.push({ id: message.id, type: 'voice', name: mySeat.name, at: now });
+        if (room.chat.length > 60) room.chat.shift();
+        room.lastActive = now;
+        broadcast(room);
+        const payload = JSON.stringify({ t: 'voiceMessage', message });
+        for (const s of room.seats) if (!s.isBot && s.ws && s.ws.readyState === 1) s.ws.send(payload);
         break;
       }
       case 'chat': {
@@ -1174,7 +1191,6 @@ wss.on('connection', (ws) => {
     if (!seat || seat.ws !== ws) return;
     seat.ws = null;
     seat.disconnected = true;
-    seat.voiceActive = false;
 
     if (!room.game) {
       // lobby: keep the seat briefly so a refresh reclaims it (host stays host)

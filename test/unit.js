@@ -468,6 +468,11 @@ t('full bot-vs-bot game finishes with a winner', () => {
     assert.ok(move, 'no move at guard ' + guard);
     const r = eng.apply(s, seatId, move);
     assert.ok(r.ok, r.error);
+    while (s.pendingSequence && s.pendingSequence.by === seatId) {
+      const windowCells = s.pendingSequence.options[0];
+      const selected = eng.selectSequence(s, seatId, eng.sequenceEndpoints(s, windowCells));
+      assert.ok(selected.ok, selected.error);
+    }
   }
   assert.strictEqual(s.phase, 'over', 'game did not finish in 600 moves');
   assert.ok(s.winner != null);

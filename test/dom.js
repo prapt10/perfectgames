@@ -36,7 +36,19 @@ window.navigator.clipboard = { writeText: text => { window.copiedTexts.push(text
 const micTrack = { kind: 'audio', enabled: true, stopped: false, stop() { this.stopped = true; } };
 const micStream = { getTracks: () => [micTrack], getAudioTracks: () => [micTrack] };
 Object.defineProperty(window.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => Promise.resolve(micStream) } });
-window.RTCPeerConnection = class { addTrack() {} close() {} };
+window.MediaRecorder = class {
+  constructor(stream, options = {}) { this.stream = stream; this.mimeType = options.mimeType || 'audio/webm'; this.state = 'inactive'; }
+  static isTypeSupported(type) { return type.startsWith('audio/webm'); }
+  start() { this.state = 'recording'; }
+  stop() {
+    this.state = 'inactive';
+    if (this.ondataavailable) this.ondataavailable({ data: new window.Blob(['a'.repeat(180)], { type: 'audio/webm' }) });
+    if (this.onstop) this.onstop();
+  }
+};
+window.playedVoiceIds = [];
+window.HTMLMediaElement.prototype.play = function() { window.playedVoiceIds.push(this.dataset.voiceId); return Promise.resolve(); };
+window.HTMLMediaElement.prototype.pause = function() {};
 window.spokenMessages = [];
 window.spokenUtterances = [];
 window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
@@ -95,10 +107,14 @@ ok(document.querySelectorAll('#miniBoard i').length === 100, 'first page: mini b
 
 // 0c. join by room code (first page)
 ok(!!document.querySelector('#joinCodeInput'), 'first page has room-code join input');
+ok(!!document.querySelector('#joinTokenInput'), 'room-code join offers an optional reconnect token field');
+document.querySelector('#modeName').value = 'Alice';
 document.querySelector('#joinCodeInput').value = 'ABC123';
+document.querySelector('#joinTokenInput').value = 'saved-seat-token';
 document.querySelector('#joinCodeBtn').click();
 const jmsg = MockWS.inst.sent.find(s => s.t === 'join');
 ok(!!jmsg && jmsg.room === 'ABC123', 'join with room code sent (' + (jmsg && jmsg.room) + ')');
+ok(jmsg && jmsg.name === 'Alice' && jmsg.token === 'saved-seat-token', 'room-code join sends the entered player name and reconnect token');
 
 // bot setup modal opens and quick-play message is sent
 document.querySelector('#btnBots').click();
@@ -166,8 +182,8 @@ ok(document.querySelectorAll('.tg-members .prow').length === 4, 'all 4 players s
 MockWS.emit(mkState({ rejoinToken: 'server-token-abc' }));
 ok(document.querySelector('#gameView') && !document.querySelector('#gameView').classList.contains('hidden'), 'game view visible');
 document.querySelector('.panel-tabs button[data-tab="chat"]').click();
-ok(document.querySelector('#voiceJoinToggle') && document.querySelector('#voiceJoinToggle').textContent === 'Join voice', 'ongoing Sequence chat offers an explicit Join voice control');
-ok(document.querySelector('.voice-chat-note').textContent.includes('not recorded'), 'voice chat explains microphone use and recording privacy');
+ok(document.querySelector('#voiceRecordButton') && document.querySelector('#voiceRecordButton').textContent === 'Hold to record', 'ongoing Sequence chat offers a hold-to-record voice message button');
+ok(document.querySelector('.voice-message-note').textContent.includes('release to send'), 'voice message controls explain hold-to-record behavior');
 document.querySelector('.panel-tabs button[data-tab="players"]').click();
 ok(!!document.querySelector('#panelBody .room-code-card') && document.querySelector('#panelBody .room-code-card').textContent.includes('ABCDEF'), 'room code appears at the bottom of the Players tab during play');
 document.querySelector('#panelBody .room-code-copy').click();
@@ -345,27 +361,47 @@ ok(window.spokenUtterances.at(-1).voice === window.spokenUtterances[0].voice, 't
 const tabs = [...document.querySelectorAll('.panel-tabs button')];
 tabs.find(b => b.dataset.tab === 'chat').click();
 ok(document.querySelector('.chat-log .msg .who').textContent === 'Nova', 'chat message rendered');
-ok(!document.querySelector('#voiceJoinToggle'), 'same-device hotseat does not offer network voice chat');
+ok(!document.querySelector('#voiceRecordButton'), 'same-device hotseat does not show a network voice message recorder');
 
 // 9. error toast
 MockWS.emit({ t: 'error', msg: 'It is not your turn.' });
 ok(document.querySelector('#toasts .toast.err'), 'error toast shown');
 
 (async () => {
-  // The browser permission prompt is represented by a fake stream here.
+  // The browser permission prompt and MediaRecorder are represented by fakes here.
   MockWS.emit(mkState({ moveNo: 10, lastAction: null, isLocal: false, seats: [
-    { id: 's1', name: 'Tester', isBot: false, connected: true, voiceActive: false, autoPilot: false, team: 0, handCount: 4 },
-    { id: 's2', name: 'Friend', isBot: false, connected: true, voiceActive: false, autoPilot: false, team: 1, handCount: 4 },
+    { id: 's1', name: 'Tester', isBot: false, connected: true, autoPilot: false, team: 0, handCount: 4 },
+    { id: 's2', name: 'Friend', isBot: false, connected: true, autoPilot: false, team: 1, handCount: 4 },
   ] }));
   document.querySelector('.panel-tabs button[data-tab="chat"]').click();
-  document.querySelector('#voiceJoinToggle').click();
+  const recordButton = document.querySelector('#voiceRecordButton');
+  recordButton.onpointerdown({ preventDefault() {}, button: 0, pointerId: 1 });
   await new Promise(resolve => setTimeout(resolve, 0));
-  ok(MockWS.inst.sent.some(m => m.t === 'voicePresence' && m.enabled === true), 'joining voice requests microphone and broadcasts voice presence');
-  ok(!!document.querySelector('#voiceMuteToggle'), 'joined voice exposes a separate mic mute control');
-  document.querySelector('#voiceMuteToggle').click();
-  ok(micTrack.enabled === false && document.querySelector('#voiceMuteToggle').textContent === 'Unmute mic', 'mute control disables the local microphone track');
-  document.querySelector('#voiceJoinToggle').click();
-  ok(micTrack.stopped && MockWS.inst.sent.some(m => m.t === 'voicePresence' && m.enabled === false), 'leaving voice stops the microphone and clears presence');
+  ok(document.querySelector('#voiceRecordButton').textContent.includes('Recording'), 'holding the recorder button starts microphone recording');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  document.querySelector('#voiceRecordButton').onpointerup({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const voiceSend = MockWS.inst.sent.find(m => m.t === 'voiceMessage');
+  ok(!!voiceSend && voiceSend.mime === 'audio/webm' && voiceSend.audio.length > 100, 'releasing the record button sends a base64 audio chat message');
+  ok(micTrack.stopped, 'voice recording releases the microphone after sending');
+
+  MockWS.emit({ t: 'voiceMessage', message: {
+    id: 'voice-fixture-1', type: 'voice', fromSeatId: 's2', name: 'Friend', at: Date.now(), mime: 'audio/webm', audio: 'YWFhYWFhYWFhYWFhYWFhYWFh',
+  } });
+  const receivedClip = document.querySelector('audio[data-voice-id="voice-fixture-1"]');
+  ok(!!receivedClip && receivedClip.src.startsWith('data:audio/webm;base64,'), 'received voice message appears as a playable chat clip');
+  ok(window.playedVoiceIds.includes('voice-fixture-1'), 'incoming voice clip attempts automatic playback for other players');
+  document.querySelector('.panel-tabs button[data-tab="players"]').click();
+  MockWS.emit({ t: 'voiceMessage', message: {
+    id: 'voice-fixture-2', type: 'voice', fromSeatId: 's2', name: 'Friend', at: Date.now(), mime: 'audio/webm', audio: 'YWFhYWFhYWFhYWFhYWFhYWFh',
+  } });
+  ok(window.playedVoiceIds.includes('voice-fixture-2'), 'incoming voice messages play even when the Chat tab is not open');
+  document.querySelector('.panel-tabs button[data-tab="chat"]').click();
+  MockWS.emit({ t: 'voiceHistory', messages: [{
+    id: 'voice-history-1', type: 'voice', fromSeatId: 's2', name: 'Friend', at: Date.now(), mime: 'audio/webm', audio: 'YWFhYWFhYWFhYWFhYWFhYWFh',
+  }] });
+  ok(!!document.querySelector('audio[data-voice-id="voice-history-1"]'), 'recent voice clips are restored from room history on reconnect');
+
   console.log(failed ? failed + ' FAILED / ' + passed + ' passed' : 'ALL ' + passed + ' DOM TESTS PASSED');
   process.exit(failed ? 1 : 0);
 })().catch(err => { console.error(err); process.exit(1); });

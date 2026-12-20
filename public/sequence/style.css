@@ -293,6 +293,17 @@ input { font: inherit; color: var(--text); }
 .mode-join-row input::placeholder { letter-spacing: 0.06em; font-weight: 500; color: var(--muted); text-transform: none; }
 .mode-join-row input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.15); }
 .mode-join-row .primary { flex: none; border-radius: 12px; padding: 12px 22px; }
+.mode-reconnect-row { max-width: 400px; margin: 9px auto 0; text-align: left; }
+.mode-reconnect-row label { display: block; margin: 0 0 5px 2px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.mode-reconnect-row label span { font-weight: 500; }
+.mode-reconnect-row input {
+  display: block; width: 100%; min-width: 0;
+  background: rgba(255, 255, 255, 0.055); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 11px; color: var(--text); font-size: 13px; letter-spacing: 0.02em;
+}
+.mode-reconnect-row input::placeholder { color: var(--muted); }
+.mode-reconnect-row input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(246, 196, 83, 0.12); }
+.mode-reconnect-row p { margin: 5px 2px 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
 
 /* ============ popovers ============ */
 .popover {
@@ -1176,7 +1187,7 @@ input { font: inherit; color: var(--text); }
 .panel-body { flex: 1; overflow-y: auto; padding: 12px; }
 .panel-body .prow { margin-bottom: 8px; }
 .chat-log { display: flex; flex-direction: column; gap: 8px; }
-.voice-chat-card {
+.voice-message-card {
   display: grid;
   gap: 8px;
   padding: 10px;
@@ -1185,10 +1196,20 @@ input { font: inherit; color: var(--text); }
   border-radius: 12px;
   background: linear-gradient(135deg, rgba(246, 196, 83, 0.09), rgba(255, 255, 255, 0.025));
 }
-.voice-chat-status { color: var(--text); font-size: 12px; font-weight: 800; }
-.voice-chat-buttons { display: flex; gap: 8px; }
-.voice-chat-note { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
-.voice-audio-mount { position: fixed; width: 1px; height: 1px; overflow: hidden; left: -10px; bottom: 0; pointer-events: none; }
+.voice-message-status { color: var(--text); font-size: 12px; font-weight: 800; }
+.voice-record-button {
+  width: 100%; min-height: 42px; border: 1px solid rgba(255, 91, 91, 0.45); border-radius: 11px;
+  background: rgba(255, 91, 91, 0.12); color: #ffd5d5; font: inherit; font-size: 13px; font-weight: 800;
+  cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: background 0.15s, transform 0.15s, border-color 0.15s;
+}
+.voice-record-button:not(:disabled):hover { background: rgba(255, 91, 91, 0.2); border-color: rgba(255, 91, 91, 0.75); }
+.voice-record-button[aria-pressed="true"] { background: rgba(255, 91, 91, 0.34); border-color: var(--red); transform: scale(0.98); }
+.voice-record-button:disabled { opacity: 0.55; cursor: not-allowed; }
+.voice-message-note { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.voice-msg-label { display: inline-block; margin: 3px 0 2px; color: var(--muted); font-size: 11px; }
+.voice-msg-expired { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.voice-msg audio { display: block; width: min(100%, 300px); max-width: 100%; height: 36px; margin-top: 4px; }
 .msg { font-size: 13.2px; line-height: 1.4; }
 .msg .who { font-weight: 800; }
 .msg .when { font-size: 10px; color: var(--muted); margin-left: 6px; }
