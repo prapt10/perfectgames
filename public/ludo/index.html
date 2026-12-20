@@ -17,7 +17,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Perfect Games">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="/ludo/style.css?v=5">
+<link rel="stylesheet" href="/ludo/style.css?v=6">
+<link rel="stylesheet" href="/ludo/modern.css?v=1">
 </head>
 <body>
 
@@ -104,14 +105,14 @@
 
   <!-- ============ GAME ============ -->
   <section id="gameView" class="hidden view">
-    <div id="turnBanner"></div>
+    <div id="turnBanner" role="status" aria-live="polite"></div>
     <div id="gameOverBar" class="hidden"></div>
     <div id="playerStrip"></div>
 
     <div id="gameLayout">
       <div id="boardCol">
         <div id="boardWrap">
-          <div id="board" aria-label="Ludo board"></div>
+          <div id="board" role="grid" aria-label="Classic Ludo board"></div>
         </div>
         <div id="dieBar">
           <div class="die-wrap">
@@ -234,6 +235,6 @@
 <script src="/shared/pwa.js"></script>
 <script src="/shared/icons.js?v=5"></script>
 <script src="/shared/sound.js?v=8"></script>
-<script src="/ludo/app.js?v=5"></script>
+<script src="/ludo/app.js?v=6"></script>
 </body>
 </html>

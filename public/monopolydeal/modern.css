@@ -1,0 +1,93 @@
+/* Monopoly Deal's polished, tabletop-inspired card surface. */
+:root { --deal-gold:#f2c76f; --deal-ink:#101624; --deal-surface:#151e2d; --deal-line:rgba(255,255,255,.1); }
+body { background:radial-gradient(1000px 600px at 80% -20%,rgba(104,78,171,.18),transparent 70%),radial-gradient(850px 500px at -10% 80%,rgba(53,111,101,.12),transparent 70%),#0b0f18; }
+.mode-title { font-family:system-ui,sans-serif; font-size:clamp(32px,7.4vw,76px); letter-spacing:.035em; font-weight:950; background:linear-gradient(180deg,#fff5d9,#f3cb71 65%,#bb8132); }
+#modeView { min-height:calc(100svh - 60px); }
+.mode-card { border-radius:20px; background:linear-gradient(145deg,rgba(255,255,255,.09),rgba(255,255,255,.025)); }
+.mini-board { transform:rotate(-2deg); }
+.mini-deal-card { display:grid; place-items:center; width:47px; height:67px; border-radius:9px; background:linear-gradient(150deg,color-mix(in srgb,var(--card-color),white 20%),var(--card-color) 75%,color-mix(in srgb,var(--card-color),black 25%)); border:2px solid rgba(255,255,255,.85); color:#fff; font-size:10px; font-weight:950; box-shadow:0 10px 24px rgba(0,0,0,.3); transform:rotate(0deg) translateY(0); }
+#gameView { max-width:1520px; }
+#turnBanner { max-width:1080px; margin:0 auto 13px; padding:13px 18px; border-radius:15px; background:rgba(20,28,43,.84); border-color:var(--deal-line); font-size:14px; }
+#turnBanner.your { background:linear-gradient(100deg,rgba(242,199,111,.13),rgba(242,199,111,.035)); border-color:rgba(242,199,111,.38); color:#ffe7b1; animation:none; }
+#playerStrip { gap:8px; margin-bottom:14px; }
+.player-pill { border-radius:14px; background:rgba(20,28,43,.8); border-color:var(--deal-line); padding:8px 12px; opacity:.72; }
+.player-pill.on { opacity:1; border-color:var(--pcolor); box-shadow:0 0 0 1px color-mix(in srgb,var(--pcolor),transparent 68%),0 7px 20px color-mix(in srgb,var(--pcolor),transparent 82%); }
+.player-pill .pcards { white-space:nowrap; }
+#gameLayout { grid-template-columns:minmax(0,1fr) minmax(260px,320px); gap:16px; }
+#dealTable { padding:17px; border-radius:24px; border:1px solid rgba(255,255,255,.1); background:radial-gradient(900px 400px at 50% 0%,rgba(66,113,144,.1),transparent 72%),linear-gradient(145deg,rgba(24,34,50,.96),rgba(14,20,31,.97)); box-shadow:0 22px 55px rgba(0,0,0,.26); }
+.deal-table-head { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:3px 2px 16px; }
+#turnInfo { color:#d8dfec; font-size:13px; font-weight:750; letter-spacing:.02em; }
+.deal-piles { display:flex; align-items:flex-end; gap:12px; }
+.deal-pile-wrap { text-align:center; }
+.zone-label { display:block; margin:0 0 6px; color:#98a7bf; font-size:9px; font-weight:900; letter-spacing:.18em; text-transform:uppercase; }
+.deal-pile { position:relative; display:grid; place-items:center; width:64px; height:88px; padding:0; border-radius:10px; border:1px solid rgba(255,255,255,.52); background:linear-gradient(145deg,#314b73,#1b2740 60%,#111827); color:#fff; font-size:17px; font-weight:900; box-shadow:4px 5px 0 rgba(68,86,119,.55),7px 8px 0 rgba(0,0,0,.2),0 12px 20px rgba(0,0,0,.25); }
+button.deal-pile:not(:disabled) { cursor:pointer; transition:transform .18s,filter .18s; }
+button.deal-pile:not(:disabled):hover { transform:translateY(-4px) rotate(-2deg); filter:brightness(1.15); }
+button.deal-pile:disabled { opacity:.48; }
+.discard-top { overflow:hidden; width:68px; height:91px; border-color:rgba(255,255,255,.5); }
+.discard-top .md-card { transform:scale(.56); transform-origin:center; width:112px; height:150px; flex:none; }
+.deal-boards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:12px; }
+.deal-player { min-width:0; padding:12px; border-radius:17px; border:1px solid rgba(255,255,255,.08); background:rgba(6,11,19,.42); transition:border-color .2s,box-shadow .2s; }
+.deal-player.is-active { border-color:color-mix(in srgb,var(--player-color),transparent 38%); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--player-color),transparent 78%),0 8px 22px rgba(0,0,0,.14); }
+.deal-player-head { display:flex; align-items:center; gap:9px; margin-bottom:11px; }
+.deal-avatar { display:grid; place-items:center; width:34px; height:34px; flex:none; border-radius:11px; background:color-mix(in srgb,var(--player-color),#fff 8%); color:#fff; font-size:11px; font-weight:900; box-shadow:inset 0 0 0 1px rgba(255,255,255,.28); }
+.deal-player-head b { display:block; font-size:12px; }
+.deal-player-head small { display:block; margin-top:2px; color:#a5b0c2; font-size:10px; }
+.bank-total { margin-left:auto; white-space:nowrap; color:#f4d58f; font-size:11px; font-weight:850; }
+.bank-row { display:flex; align-items:flex-start; gap:8px; padding:8px; margin-bottom:9px; border-radius:11px; background:rgba(255,255,255,.035); }
+.row-label { flex:none; padding-top:4px; color:#96a5bb; font-size:9px; font-weight:900; letter-spacing:.1em; }
+.asset-row { display:flex; align-items:center; gap:5px; min-width:0; flex-wrap:wrap; }
+.bank-card { display:grid; place-items:center; min-width:45px; min-height:38px; padding:4px 6px; border-radius:7px; background:linear-gradient(145deg,#284c4c,#183736); border:1px solid rgba(119,221,185,.26); color:#baf2d9; font-size:10px; font-weight:900; }
+.bank-card span { max-width:82px; overflow:hidden; color:#a2bfb5; font-size:8px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.empty-note { color:#79869b; font-size:10px; }
+.property-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:7px; }
+.property-set { min-width:0; padding:7px; border-radius:10px; border:1px solid color-mix(in srgb,var(--family),transparent 60%); background:color-mix(in srgb,var(--family),transparent 91%); }
+.property-set.complete { border-color:color-mix(in srgb,var(--family),white 20%); background:color-mix(in srgb,var(--family),transparent 82%); box-shadow:inset 0 0 14px color-mix(in srgb,var(--family),transparent 92%); }
+.set-head { display:flex; justify-content:space-between; gap:4px; margin-bottom:5px; color:#f4f6fb; font-size:9px; }
+.set-head span { color:#d4d9e3; font-size:8px; }
+.board-property { display:grid; place-items:center; min-width:49px; min-height:39px; padding:4px; border-radius:7px; background:linear-gradient(145deg,color-mix(in srgb,var(--family),white 10%),color-mix(in srgb,var(--family),black 18%)); border:1px solid rgba(255,255,255,.3); color:#fff; text-align:center; font-size:8px; font-weight:800; text-shadow:0 1px 3px rgba(0,0,0,.5); }
+.board-property small { display:block; color:rgba(255,255,255,.76); font-size:7px; }
+.board-property em { color:#fff1ac; font-size:7px; }
+.upgrade-card { display:grid; place-items:center; width:42px; height:39px; border:1px solid rgba(255,255,255,.55); border-radius:7px; background:linear-gradient(145deg,#70b77b,#30674f); color:white; font-size:17px; }
+.upgrade-card small { font-size:7px; font-weight:800; }
+.reassign-link { margin-top:5px; color:#d8e5ff; font-size:9px; text-decoration:underline; }
+.empty-properties { padding:17px 8px; color:#7f8ca2; text-align:center; font-size:10px; }
+#dealControls { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:10px 0; padding:10px 12px; border-radius:15px; border:1px solid rgba(255,255,255,.08); background:rgba(15,22,34,.88); }
+#dealStatus { display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:#bfcbdd; font-size:11px; }
+#dealStatus .debt-note { flex-basis:100%; color:#f2dca8; font-size:11px; line-height:1.4; }
+#dealStatus button { border-radius:9px; padding:8px 11px; font-size:10px; }
+#dealStatus .asset-select { background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.13); }
+#dealStatus .asset-select.on { border-color:#f2cc7a; background:rgba(242,204,122,.16); color:#ffe6ac; }
+#btnFinish { flex:none; min-height:40px; padding:9px 16px; border-radius:11px; font-size:11px; }
+#btnFinish:disabled { opacity:.38; }
+#handArea { margin-top:11px; padding:12px; border:1px solid rgba(255,255,255,.1); border-radius:20px; background:linear-gradient(145deg,rgba(24,33,49,.9),rgba(14,20,31,.94)); }
+#handHint { margin-bottom:9px; color:#aab6ca; font-size:11px; font-weight:800; }
+#hand { display:flex; align-items:flex-end; justify-content:center; gap:clamp(4px,1vw,11px); flex-wrap:wrap; min-height:142px; padding:4px 0; }
+.hand-card { display:block; width:clamp(83px,10vw,112px); height:clamp(124px,14vw,157px); padding:0; border:0; border-radius:11px; background:none; text-align:left; transition:transform .18s,filter .18s; }
+.hand-card:not(:disabled) { cursor:pointer; }
+.hand-card:not(:disabled):hover { transform:translateY(-10px) rotate(-1deg); filter:brightness(1.1); }
+.hand-card:disabled { opacity:.5; cursor:not-allowed; }
+.md-card { position:relative; display:flex; flex-direction:column; justify-content:space-between; width:100%; height:100%; overflow:hidden; padding:9px; border:1px solid rgba(255,255,255,.62); border-radius:11px; background:linear-gradient(150deg,color-mix(in srgb,var(--family),white 19%),var(--family) 64%,color-mix(in srgb,var(--family),black 25%)); color:#fff; box-shadow:inset 0 0 0 2px rgba(255,255,255,.17),0 7px 17px rgba(0,0,0,.28); }
+.md-card.property-lightblue,.md-card.property-yellow,.md-card.property-pink,.md-card.property-wild { color:#202634; }
+.md-card.money { background:linear-gradient(145deg,#8ad79f,#3b9764 65%,#246244); }
+.md-card.action { background:linear-gradient(145deg,#ffdb89,#e99443 60%,#bc5d34); }
+.md-card-value { align-self:flex-start; min-width:23px; padding:3px 5px; border-radius:99px; background:rgba(10,15,24,.62); color:#fff; text-align:center; font-size:9px; font-weight:950; }
+.md-card-title { display:block; font-size:clamp(10px,1vw,13px); font-weight:950; line-height:1.12; text-shadow:0 1px 2px rgba(0,0,0,.25); }
+.md-card-sub { display:block; font-size:8px; font-weight:700; line-height:1.25; opacity:.88; }
+.md-family-chip { align-self:flex-end; padding:3px 6px; border-radius:99px; background:rgba(12,18,27,.6); color:white; font-size:7px; font-weight:900; letter-spacing:.04em; }
+.md-card.compact { width:112px; height:150px; box-shadow:none; }
+.md-card.compact .md-card-title { font-size:11px; }
+.md-card.compact .md-card-sub { font-size:8px; }
+#sidePanel { border-radius:21px; background:rgba(16,23,36,.94); border:1px solid rgba(255,255,255,.1); box-shadow:0 18px 52px rgba(0,0,0,.26); }
+#feedStrip { margin-top:10px; }
+.choice-option { display:flex; align-items:center; gap:9px; width:100%; padding:11px 12px; border-radius:11px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.045); text-align:left; }
+.choice-option.on { border-color:#f1cd7f; background:rgba(242,199,111,.14); }
+.choice-option i { width:14px; height:14px; border-radius:50%; box-shadow:0 0 0 2px rgba(255,255,255,.28); }
+.action-options { display:grid; gap:7px; margin:16px 0; }
+.action-modal-card { max-width:430px; }
+.debt-note { padding:5px 0; }
+button:focus-visible,a:focus-visible { outline:3px solid #f4cf79; outline-offset:3px; }
+@media(max-width:1000px){#gameLayout{grid-template-columns:minmax(0,1fr);max-width:1000px;margin:auto;}#sidePanel{max-height:none;}#sidePanel .panel-body{max-height:300px;}}
+@media(max-width:600px){.view{padding:14px 9px 36px;}#dealTable{padding:10px;border-radius:18px;}.deal-table-head{align-items:flex-start;flex-direction:column;}.deal-piles{align-self:flex-end;margin-top:-2px;}.deal-boards{grid-template-columns:1fr;}.deal-player{padding:9px;}.property-groups{grid-template-columns:repeat(2,minmax(0,1fr));}.bank-card{min-width:39px;}#dealControls{align-items:flex-start;}#dealStatus{flex-basis:100%;}#btnFinish{margin-left:auto;}.hand-card{width:76px;height:114px;}#hand{justify-content:center;gap:5px;}.md-card{padding:7px;border-radius:9px;}.md-card-title{font-size:10px;}.md-card-sub{font-size:7px;}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;}}
+.mini-deal-card:nth-child(1){transform:rotate(-12deg) translateY(5px)}.mini-deal-card:nth-child(2){transform:rotate(-4deg) translateY(-2px)}.mini-deal-card:nth-child(3){transform:rotate(4deg) translateY(-4px)}.mini-deal-card:nth-child(4){transform:rotate(12deg) translateY(3px)}

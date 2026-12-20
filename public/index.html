@@ -5,7 +5,7 @@
      crossorigin="anonymous"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Perfect Games — free instant multiplayer games with friends. No sign-up, no downloads, no storage. Play Sequence now.">
+<meta name="description" content="Perfect Games — free instant multiplayer games with friends. No sign-up or downloads. Pick a game and play online or pass-and-play.">
 <title>Perfect Games — Free multiplayer games, no sign-up</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=2">
 <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png?v=2">
@@ -175,6 +175,12 @@
   .uno-card .mini { position: absolute; font-weight: 900; font-size: 8px; color: #e02929; }
   .uno-card .mini.tl { top: 5px; left: 7px; }
   .uno-card .mini.br { bottom: 5px; right: 7px; transform: rotate(180deg); }
+  .art.deal { background: radial-gradient(circle at 50% 35%, #26433b, #101b23); }
+  .deal-art-card { position:absolute; width:54px; height:78px; border:2px solid rgba(255,255,255,.8); border-radius:9px; display:grid; place-items:center; color:#fff; font-size:10px; font-weight:950; box-shadow:0 10px 25px rgba(0,0,0,.45); transition:transform .3s; }
+  .deal-art-card.one { background:linear-gradient(150deg,#ecb54a,#b46b2c); transform:rotate(-14deg) translate(-18px,2px); }
+  .deal-art-card.two { background:linear-gradient(150deg,#71c28c,#287449); transform:rotate(10deg) translate(18px,-3px); }
+  a.game:hover .deal-art-card.one { transform:rotate(-18deg) translate(-23px,-5px); }
+  a.game:hover .deal-art-card.two { transform:rotate(15deg) translate(23px,-9px); }
   .uno-card2 { width: 52px; height: 78px; border-radius: 9px; background: linear-gradient(180deg,#ffd97a,#e8a93c); position: absolute; left: -16px; top: -10px; box-shadow: 0 8px 22px rgba(0,0,0,.5); transform: rotate(-14deg); display: grid; place-items: center; font-weight: 900; color:#7a4d00; font-size: 11px; }
   a.game:hover .uno-card2 { transform: rotate(-10deg) translate(-4px, -4px); transition: transform .3s; }
 
@@ -386,6 +392,75 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           Play now
         </div>
+      </div>
+    </a>
+
+    <!-- MONOPOLY DEAL -->
+    <a class="game" href="/monopolydeal">
+      <span class="live-tag">● Live</span>
+      <div class="art deal"><div class="deal-art-card one">RENT</div><div class="deal-art-card two">PROPERTY</div></div>
+      <div class="body">
+        <div class="name">MONOPOLY DEAL</div>
+        <div class="desc">Bank cash, build property sets, and play action cards. First to three sets wins!</div>
+        <div class="go">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Play now
+        </div>
+      </div>
+    </a>
+
+    <!-- SPYFALL -->
+    <a class="game" href="/spyfall">
+      <span class="live-tag">● Live</span>
+      <div class="art" style="background:radial-gradient(circle at 50% 35%,#27305b,#11172c);color:#b5f4ed;font-size:46px">◉</div>
+      <div class="body">
+        <div class="name">SPYFALL</div>
+        <div class="desc">One spy, one secret location. Ask clever questions, bluff, and expose the impostor.</div>
+        <div class="go"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play now</div>
+      </div>
+    </a>
+
+    <!-- MAFIA / WEREWOLF -->
+    <a class="game" href="/mafia">
+      <span class="live-tag">● Live</span>
+      <div class="art" style="background:radial-gradient(circle at 50% 35%,#41343b,#17161c);color:#ead9a5;font-size:54px"><span aria-hidden="true">☾ 🐺</span></div>
+      <div class="body">
+        <div class="name">MAFIA / WEREWOLF</div>
+        <div class="desc">Secret night roles, suspicious alibis, and hidden ballots. Find the pack before the village falls.</div>
+        <div class="go"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play now</div>
+      </div>
+    </a>
+
+    <!-- SKULL -->
+    <a class="game" href="/skull">
+      <span class="live-tag">● Live</span>
+      <div class="art" style="background:radial-gradient(circle at 50% 35%,#50383a,#211d1e);font-size:44px"><span aria-hidden="true">🌹 ☠ 🌹</span></div>
+      <div class="body">
+        <div class="name">SKULL</div>
+        <div class="desc">Place roses, hide your skull, then dare the table to flip. Bluff your way to two successful challenges.</div>
+        <div class="go"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play now</div>
+      </div>
+    </a>
+
+    <!-- 6 NIMMT! -->
+    <a class="game" href="/sixnimmt">
+      <span class="live-tag">● Live</span>
+      <div class="art" style="background:radial-gradient(circle at 50% 35%,#4a4c2c,#1d2117);color:#d8dd8c;font-size:50px"><span aria-hidden="true">6 🐂</span></div>
+      <div class="body">
+        <div class="name">6 NIMMT!</div>
+        <div class="desc">Pick cards together, dodge the fifth bullhead, and keep your penalty score low.</div>
+        <div class="go"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play now</div>
+      </div>
+    </a>
+
+    <!-- LOVE LETTER -->
+    <a class="game" href="/loveletter">
+      <span class="live-tag">● Live</span>
+      <div class="art" style="background:radial-gradient(circle at 50% 35%,#513248,#211a27);color:#f0c4d2;font-size:54px"><span aria-hidden="true">♥ ♛</span></div>
+      <div class="body">
+        <div class="name">LOVE LETTER</div>
+        <div class="desc">Guard your secret card, read the court, and deliver your letter to the Princess.</div>
+        <div class="go"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play now</div>
       </div>
     </a>
 
