@@ -183,6 +183,8 @@ function createGame(cfg) {
     hands,
     turnIdx: 0,
     seqCount: Array(teamCount).fill(0),
+    sequences: Array.from({ length: teamCount }, () => []), // explicitly selected 5-space windows
+    pendingSequence: null,   // endpoint selection required for an overlong completed line
     locked: new Set(),       // cell indices whose chips are protected
     winner: null,
     moveNo: 0,
@@ -240,16 +242,102 @@ function countSequences(board, team) {
   return total;
 }
 
-// recompute sequence counts for every team
+const sameWindow = (a, b) => a.length === b.length && a.every(i => b.includes(i));
+const windowsCompatible = (a, b) => a.filter(i => b.includes(i)).length <= 1;
+
+function completedComponents(s, team, cell) {
+  const components = [];
+  for (const line of WINDOW_LINES) {
+    const full = line.filter(({ idx }) => WINDOWS[idx].every(i => covered(s.board[i], team)));
+    const starts = new Set(full.filter(({ idx }) => WINDOWS[idx].includes(cell)).map(x => x.start));
+    if (!starts.size) continue;
+    const byStart = new Map(full.map(x => [x.start, x]));
+    const seen = new Set();
+    for (const start of starts) {
+      if (seen.has(start)) continue;
+      const queue = [start];
+      const component = [];
+      seen.add(start);
+      while (queue.length) {
+        const at = queue.pop();
+        const entry = byStart.get(at);
+        if (entry) component.push(entry);
+        for (const next of [at - 1, at + 1]) {
+          if (byStart.has(next) && !seen.has(next)) { seen.add(next); queue.push(next); }
+        }
+      }
+      if (component.length) components.push(component);
+    }
+  }
+  return components;
+}
+
+// Return all maximum-sized sets of mutually compatible sequence windows,
+// capped at the game's remaining sequence slots (Sequence only needs 1 or 2).
+function bestWindowSets(windows, limit) {
+  const unique = [];
+  for (const w of windows) if (!unique.some(x => sameWindow(x, w))) unique.push(w);
+  let sets = [];
+  if (limit >= 1) sets = unique.map(w => [w]);
+  if (limit >= 2) {
+    for (let i = 0; i < unique.length; i++) for (let j = i + 1; j < unique.length; j++) {
+      if (windowsCompatible(unique[i], unique[j])) sets.push([unique[i], unique[j]]);
+    }
+  }
+  if (!sets.length) return [];
+  const maxSize = Math.max(...sets.map(x => x.length));
+  return sets.filter(x => x.length === maxSize);
+}
+
+function sequencePlan(s, team, cell) {
+  const allCandidates = [];
+  const replace = [];
+  let hasOverlongLine = false;
+  for (const component of completedComponents(s, team, cell)) {
+    const windowCells = component.map(({ idx }) => WINDOWS[idx]);
+    const hasCorner = windowCells.some(w => w.some(i => s.board[i].corner));
+    // A corner-based sequence is always the corner plus its four adjacent
+    // cards. Do not slide the window farther down that line.
+    const candidates = hasCorner
+      ? windowCells.filter(w => w.some(i => s.board[i].corner))
+      : windowCells;
+    if (!hasCorner && candidates.length > 1) hasOverlongLine = true;
+
+    if (component.length > 1) {
+      for (const existing of s.sequences[team]) {
+        if (windowCells.some(w => sameWindow(w, existing)) && !replace.some(w => sameWindow(w, existing))) replace.push(existing);
+      }
+    }
+    allCandidates.push(...candidates);
+  }
+
+  const fixed = s.sequences[team].filter(w => !replace.some(x => sameWindow(x, w)));
+  const candidates = allCandidates.filter(w =>
+    !fixed.some(x => sameWindow(x, w)) && fixed.every(x => windowsCompatible(x, w)));
+  const slots = Math.max(0, s.seqNeeded - fixed.length);
+  const sets = bestWindowSets(candidates, slots);
+  if (!sets.length) return null;
+  const options = [];
+  for (const set of sets) for (const w of set) if (!options.some(x => sameWindow(x, w))) options.push(w);
+  const needsChoice = options.length > 1 && (hasOverlongLine || sets.length > 1);
+  return { fixed, sets, options, needsChoice };
+}
+
+function updateChosenSeqCount(s) {
+  for (let t = 0; t < s.teamCount; t++) s.seqCount[t] = s.sequences[t].length;
+}
+
+// Keep this utility for rule tests / board analysis; live games count the
+// explicitly selected windows stored in `s.sequences`.
 function recomputeSeqCount(s) {
   for (let t = 0; t < s.teamCount; t++) s.seqCount[t] = countSequences(s.board, t);
 }
 
-// recompute protected chips for every team
+// Only chips in a player-selected sequence are protected from removal.
 function lockAll(s) {
   s.locked.clear();
   for (let t = 0; t < s.teamCount; t++) {
-    for (const w of windowsFor(s.board, t)) for (const i of w) if (s.board[i].chip === t) s.locked.add(i);
+    for (const w of s.sequences[t] || []) for (const i of w) if (s.board[i].chip === t) s.locked.add(i);
   }
 }
 
@@ -306,26 +394,86 @@ function skipTurn(s) {
   s.swapped = {};
 }
 
-function finishMove(s, seatId, event) {
-  s.moveNo++;
-  s.lastAction = { ...event, moveNo: s.moveNo };
-  const t = teamOf(s, seatId);
-  recomputeSeqCount(s);
-  if (event.type === 'place' && s.seqCount[t] >= s.seqNeeded) {
+function finishSelectedTurn(s, team) {
+  s.pendingSequence = null;
+  updateChosenSeqCount(s);
+  lockAll(s);
+  if (s.seqCount[team] >= s.seqNeeded) {
     s.phase = 'over';
-    s.winner = t;
-    lockAll(s);
+    s.winner = team;
     log(s, 'Winning sequence completed!');
     return;
   }
-  lockAll(s);
   skipTurn(s);
+}
+
+function finishMove(s, seatId, event) {
+  s.moveNo++;
+  s.lastAction = { ...event, moveNo: s.moveNo };
+  const team = teamOf(s, seatId);
+
+  if (event.type === 'place') {
+    const plan = sequencePlan(s, team, event.cell);
+    if (plan && plan.sets.length) {
+      if (plan.needsChoice) {
+        const target = plan.sets[0].length;
+        s.pendingSequence = {
+          by: seatId, team, target, total: target,
+          options: plan.options.map(w => w.slice()),
+          selected: [], base: plan.fixed.map(w => w.slice()),
+        };
+        lockAll(s);
+        log(s, 'Choose the sequence window by selecting its two end cards.');
+        return;
+      }
+      s.sequences[team] = plan.fixed.concat(plan.sets[0].map(w => w.slice()));
+    }
+  }
+
+  updateChosenSeqCount(s);
+  lockAll(s);
+  if (s.seqCount[team] >= s.seqNeeded) {
+    s.phase = 'over';
+    s.winner = team;
+    log(s, 'Winning sequence completed!');
+    return;
+  }
+  skipTurn(s);
+}
+
+function sequenceEndpoints(s, windowCells) {
+  const cards = windowCells.filter(i => !s.board[i].corner);
+  return cards.length ? [cards[0], cards[cards.length - 1]] : [];
+}
+
+function selectSequence(s, seatId, cells) {
+  const pending = s.pendingSequence;
+  if (!pending) return { ok: false, error: 'No sequence selection is pending.' };
+  if (pending.by !== seatId || turnOf(s) !== seatId) return { ok: false, error: 'Only the player who completed the line can choose it.' };
+  if (!Array.isArray(cells) || cells.length !== 2 || cells[0] === cells[1]) return { ok: false, error: 'Select two different end cards.' };
+  const pair = cells.map(Number);
+  const chosen = pending.options.find(w => {
+    const ends = sequenceEndpoints(s, w);
+    return ends.length === 2 && ((ends[0] === pair[0] && ends[1] === pair[1]) || (ends[0] === pair[1] && ends[1] === pair[0]));
+  });
+  if (!chosen) return { ok: false, error: 'Those cards do not mark an available 5-card sequence.' };
+
+  pending.selected.push(chosen.slice());
+  pending.target--;
+  if (pending.target > 0) {
+    pending.options = pending.options.filter(w => !sameWindow(w, chosen) && pending.selected.every(x => windowsCompatible(x, w)));
+    if (pending.options.length) return { ok: true };
+  }
+  s.sequences[pending.team] = pending.base.concat(pending.selected);
+  finishSelectedTurn(s, pending.team);
+  return { ok: true };
 }
 
 /* ---------------- actions ---------------- */
 
 function apply(s, seatId, action) {
   if (s.phase !== 'playing') return { ok: false, error: 'The game is over.' };
+  if (s.pendingSequence) return { ok: false, error: 'Choose the completed sequence before continuing.' };
   if (turnOf(s) !== seatId) return { ok: false, error: 'It is not your turn.' };
   const seat = s.seats.find(x => x.id === seatId);
   const t = seat.team;
@@ -543,6 +691,15 @@ function publicState(s, viewerSeatId) {
     discardCount: s.discard.length,
     hand,
     locked: Array.from(s.locked),
+    sequences: (s.sequences || []).flatMap((items, team) => items.map(cells => ({ team, cells: cells.slice() }))),
+    pendingSequence: s.pendingSequence ? {
+      by: s.pendingSequence.by,
+      team: s.pendingSequence.team,
+      target: s.pendingSequence.target,
+      total: s.pendingSequence.total,
+      selectedCount: s.pendingSequence.selected.length,
+      options: s.pendingSequence.options.map(cells => cells.slice()),
+    } : null,
     turn: turnOf(s),
     yourTurn: turnOf(s) === viewerSeatId,
     winner: s.winner,
@@ -557,4 +714,5 @@ module.exports = {
   kindOf, cardLabel, handSize,
   createGame, apply, botMove, deadCards, publicState, windowsFor, countSequences,
   turnOf, teamOf, lockAll, recomputeSeqCount, skipTurn,
+  selectSequence, sequenceEndpoints,
 };

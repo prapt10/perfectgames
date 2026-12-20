@@ -19,6 +19,9 @@ const S = {
   valid: new Set(),     // placeable cells
   removables: new Set(),// removable chips
   soundOn: true,
+  voiceOn: true,
+  speechVoice: null,
+  speechWaitId: 0,
   lastMoveNo: 0,
   animatedMoveNo: -1,   // moveNo whose blink/gone fx has already played
   prevChips: null,      // board chip map from the previous render (new-chip fx)
@@ -30,6 +33,14 @@ const S = {
   botCount: 2,
   botSkill: 'pro',
   passLock: false,      // hotseat: hold the pass-the-device screen until OK
+  pendingSequenceFirst: null,
+  sequenceSubmitting: false,
+  voiceJoined: false,
+  voiceStarting: false,
+  voiceMuted: false,
+  voiceError: '',
+  voiceStream: null,
+  voicePeers: new Map(),
 };
 
 /* ================= websocket ================= */
@@ -49,6 +60,7 @@ function connect() {
   };
   S.ws.onmessage = e => { try { handle(JSON.parse(e.data)); } catch (err) { console.error(err); } };
   S.ws.onclose = () => {
+    leaveVoice(false);
     if (S.code && S.st && S.st.phase === 'lobby') { /* lobby seat freed; try reclaim */ }
     showConnBanner();
     const delay = Math.min(800 * Math.pow(1.6, S.retries++), 6000);
@@ -58,6 +70,180 @@ function connect() {
 
 function wsSend(obj) {
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj));
+}
+
+/* ================= live voice chat (Sequence only) ================= */
+
+function voiceAvailable() {
+  return !!(window.navigator && window.navigator.mediaDevices && window.navigator.mediaDevices.getUserMedia && window.RTCPeerConnection);
+}
+
+async function joinVoice() {
+  if (S.voiceJoined || S.voiceStarting) return;
+  if (!voiceAvailable()) {
+    S.voiceError = 'Live voice is not supported here. Use a current browser over HTTPS.';
+    if (S.tab === 'chat') renderPanel();
+    return;
+  }
+  S.voiceStarting = true;
+  S.voiceError = '';
+  if (S.tab === 'chat') renderPanel();
+  try {
+    const stream = await window.navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    if (!S.st || S.st.gameType !== 'sequence' || S.st.phase !== 'playing' || S.st.isLocal || !S.ws || S.ws.readyState !== 1) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    S.voiceStream = stream;
+    S.voiceJoined = true;
+    S.voiceMuted = false;
+    S.voiceError = '';
+    wsSend({ t: 'voicePresence', enabled: true });
+    if (S.tab === 'chat') renderPanel();
+    syncVoiceFromState(S.st);
+  } catch (err) {
+    S.voiceError = err && err.name === 'NotAllowedError'
+      ? 'Microphone permission was denied. Allow access and try again.'
+      : 'Could not start voice chat. Check your microphone and try again.';
+    toast(S.voiceError, true);
+  } finally {
+    S.voiceStarting = false;
+    if (S.tab === 'chat') renderPanel();
+  }
+}
+
+function leaveVoice(sendPresence = true) {
+  const wasActive = S.voiceJoined || S.voiceStarting;
+  if (sendPresence && wasActive) wsSend({ t: 'voicePresence', enabled: false });
+  S.voiceJoined = false;
+  S.voiceStarting = false;
+  S.voiceMuted = false;
+  if (S.voiceStream) S.voiceStream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} });
+  S.voiceStream = null;
+  [...S.voicePeers.keys()].forEach(closeVoicePeer);
+  if (S.tab === 'chat' && S.st) renderPanel();
+}
+
+function toggleVoiceMute() {
+  if (!S.voiceJoined) return;
+  S.voiceMuted = !S.voiceMuted;
+  if (S.voiceStream) S.voiceStream.getAudioTracks().forEach(track => { track.enabled = !S.voiceMuted; });
+  if (S.tab === 'chat') renderPanel();
+}
+
+function sendVoiceSignal(to, signal) {
+  wsSend({ t: 'voiceSignal', to, signal });
+}
+
+function ensureVoicePeer(remoteId, makeOffer) {
+  const existing = S.voicePeers.get(remoteId);
+  if (existing) return existing;
+  if (!S.voiceJoined || !window.RTCPeerConnection) return null;
+  const pc = new window.RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  });
+  const peer = { pc, audio: null, candidates: [] };
+  S.voicePeers.set(remoteId, peer);
+  if (S.voiceStream) S.voiceStream.getTracks().forEach(track => pc.addTrack(track, S.voiceStream));
+  pc.onicecandidate = event => {
+    if (event.candidate) {
+      const candidate = event.candidate.toJSON ? event.candidate.toJSON() : {
+        candidate: event.candidate.candidate,
+        sdpMid: event.candidate.sdpMid,
+        sdpMLineIndex: event.candidate.sdpMLineIndex,
+      };
+      sendVoiceSignal(remoteId, { kind: 'candidate', candidate });
+    }
+  };
+  pc.ontrack = event => {
+    let mount = document.getElementById('voiceAudioMount');
+    if (!mount) {
+      mount = document.createElement('div');
+      mount.id = 'voiceAudioMount';
+      mount.className = 'voice-audio-mount';
+      document.body.appendChild(mount);
+    }
+    if (!peer.audio) {
+      peer.audio = document.createElement('audio');
+      peer.audio.autoplay = true;
+      peer.audio.playsInline = true;
+      peer.audio.setAttribute('aria-label', 'Live voice from ' + ((S.st.seats.find(s => s.id === remoteId) || {}).name || 'player'));
+      mount.appendChild(peer.audio);
+    }
+    if (event.streams && event.streams[0]) peer.audio.srcObject = event.streams[0];
+    else if (window.MediaStream) peer.audio.srcObject = new window.MediaStream([event.track]);
+    const playResult = peer.audio.play();
+    if (playResult && playResult.catch) playResult.catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') closeVoicePeer(remoteId);
+  };
+  if (makeOffer) createVoiceOffer(remoteId, peer);
+  return peer;
+}
+
+async function createVoiceOffer(remoteId, peer) {
+  try {
+    const offer = await peer.pc.createOffer();
+    await peer.pc.setLocalDescription(offer);
+    sendVoiceSignal(remoteId, { kind: 'offer', description: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
+  } catch (err) {
+    closeVoicePeer(remoteId);
+  }
+}
+
+async function handleVoiceSignal(message) {
+  if (!S.voiceJoined || !S.st || !message.from || !message.signal) return;
+  const remote = S.st.seats.find(s => s.id === message.from && s.voiceActive && s.connected && !s.isBot);
+  if (!remote) return;
+  const peer = ensureVoicePeer(remote.id, false);
+  if (!peer) return;
+  const signal = message.signal;
+  try {
+    if ((signal.kind === 'offer' || signal.kind === 'answer') && signal.description) {
+      await peer.pc.setRemoteDescription(signal.description);
+      if (signal.kind === 'offer') {
+        const answer = await peer.pc.createAnswer();
+        await peer.pc.setLocalDescription(answer);
+        sendVoiceSignal(remote.id, { kind: 'answer', description: { type: peer.pc.localDescription.type, sdp: peer.pc.localDescription.sdp } });
+      }
+      while (peer.candidates.length) await peer.pc.addIceCandidate(peer.candidates.shift());
+    } else if (signal.kind === 'candidate' && signal.candidate) {
+      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(signal.candidate);
+      else peer.candidates.push(signal.candidate);
+    }
+  } catch (err) {
+    closeVoicePeer(remote.id);
+  }
+}
+
+function closeVoicePeer(remoteId) {
+  const peer = S.voicePeers.get(remoteId);
+  if (!peer) return;
+  S.voicePeers.delete(remoteId);
+  try { peer.pc.close(); } catch (_) {}
+  if (peer.audio) {
+    peer.audio.srcObject = null;
+    peer.audio.remove();
+  }
+}
+
+function syncVoiceFromState(state) {
+  if (!state || state.gameType !== 'sequence' || state.isLocal || state.phase !== 'playing') {
+    if (S.voiceJoined || S.voiceStarting || S.voicePeers.size) leaveVoice(!!(S.voiceJoined || S.voiceStarting));
+    return;
+  }
+  if (!S.voiceJoined) {
+    [...S.voicePeers.keys()].forEach(closeVoicePeer);
+    return;
+  }
+  const active = state.seats.filter(s => s.id !== state.you && !s.isBot && s.connected && s.voiceActive);
+  const activeIds = new Set(active.map(s => s.id));
+  [...S.voicePeers.keys()].forEach(id => { if (!activeIds.has(id)) closeVoicePeer(id); });
+  for (const seat of active) ensureVoicePeer(seat.id, String(state.you).localeCompare(String(seat.id)) < 0);
 }
 
 /* ================= flow ================= */
@@ -211,13 +397,20 @@ function handle(m) {
   if (m.t === 'state') {
     const prev = S.st;
     S.st = m;
+    S.pendingSequenceFirst = null;
+    S.sequenceSubmitting = false;
     S.code = m.code;
-    if (!S.token) S.token = makeToken();
+    if (m.rejoinToken) S.token = m.rejoinToken;
+    else if (!S.token) S.token = makeToken();
     syncUrl();
     ['modeView', 'botModal', 'friendsModal', 'hotseatModal'].forEach(id => $('#' + id).classList.add('hidden'));
     if (prev && m.moveNo !== prev.moveNo && m.lastAction) onMove(m.lastAction);
     if (prev && prev.phase !== 'over' && m.phase === 'over' && m.winner != null) {
       onWin(m.winner);
+    }
+    // announce once when a game starts or the active seat changes
+    if (m.phase === 'playing' && (!prev || prev.phase !== 'playing' || prev.turn !== m.turn)) {
+      announceTurn(m);
     }
     // your-turn chime (once per turn transition)
     if (m.phase === 'playing' && m.yourTurn && (!prev || !prev.yourTurn)) Snd.turnChime();
@@ -230,13 +423,26 @@ function handle(m) {
     if (m.phase === 'playing') Snd.startMusic();
     else Snd.stopMusic();
     render();
+    syncVoiceFromState(m);
     hideConnBanner();
   } else if (m.t === 'chat') {
+    const previousChat = S.st.chat || [];
+    const latest = m.chat && m.chat.length ? m.chat[m.chat.length - 1] : null;
+    const previous = previousChat.length ? previousChat[previousChat.length - 1] : null;
+    const isNewMessage = latest && (!previous || latest.at !== previous.at || latest.name !== previous.name || latest.text !== previous.text);
     S.st.chat = m.chat;
-    if (m.chat && m.chat.length && (!S.st.lastChatN || m.chat.length > S.st.lastChatN)) Snd.chat();
+    if (isNewMessage) {
+      Snd.chat();
+      announceChat(latest);
+    }
     S.st.lastChatN = m.chat ? m.chat.length : 0;
     if (S.tab === 'chat') renderPanel();
+  } else if (m.t === 'voiceSignal') {
+    handleVoiceSignal(m);
   } else if (m.t === 'error') {
+    S.sequenceSubmitting = false;
+    S.pendingSequenceFirst = null;
+    if (S.st && S.st.pendingSequence) paintSequenceHighlights();
     toast(m.msg, true);
     Snd.error();
   } else if (m.t === 'kicked') {
@@ -261,6 +467,15 @@ function syncUrl() {
 
 function cleanLink() {
   return location.origin + '/sequence?r=' + S.code; // no token — safe to share
+}
+
+function personalRejoinUrl() {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('r', S.code);
+  if (S.token) url.searchParams.set('p', S.token);
+  return url.toString();
 }
 
 /* ================= actions & sounds ================= */
@@ -299,6 +514,88 @@ function render() {
 
 function renderHeader() {
   $('#btnSound').innerHTML = iconSVG(S.soundOn ? 'sound' : 'mute', 20);
+  const voiceButton = $('#btnVoice');
+  const supported = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  voiceButton.innerHTML = iconSVG(S.voiceOn ? 'voice' : 'voiceOff', 20);
+  voiceButton.disabled = !supported;
+  voiceButton.title = supported
+    ? (S.voiceOn ? 'Turn Gujarati female voice for turns and chat off' : 'Turn Gujarati female voice for turns and chat on')
+    : 'Voice announcements are not supported in this browser';
+  voiceButton.setAttribute('aria-label', 'Toggle Gujarati female voice for turn and chat announcements');
+  voiceButton.setAttribute('aria-pressed', String(S.voiceOn && supported));
+}
+
+function chooseGujaratiFemaleVoice(voices) {
+  const gujarati = voices.filter(v => /^gu[-_]in\b/i.test(v.lang || ''));
+  const feminineHint = v => /^(female|feminine|woman)$/i.test(v.gender || '') ||
+    /female|feminine|woman|aarti|aditi|ananya|anjali|dhwani|heera|hetal|janki|kalpana|neerja|nirali|pooja|priya|rashi|raveena|rupal|shreya|suhani|swara|tejal|veena/i.test(v.name || '');
+  const explicitlyMale = v => /^(male|masculine|man)$/i.test(v.gender || '') || /\bmale\b|\bmasculine\b/i.test(v.name || '');
+  return gujarati.find(feminineHint) ||
+    voices.find(v => /^en[-_]in\b/i.test(v.lang || '') && feminineHint(v)) ||
+    voices.find(feminineHint) || gujarati.find(v => !explicitlyMale(v)) || null;
+}
+
+function speakText(message, replaceQueue) {
+  if (!S.voiceOn || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+  try {
+    const speech = window.speechSynthesis;
+    if (replaceQueue) {
+      speech.cancel();
+      S.speechWaitId++;
+    }
+    let voices = speech.getVoices ? speech.getVoices() : [];
+    const requestId = S.speechWaitId;
+    // Some browsers populate their voice list asynchronously. Give them a
+    // moment before the first announcement so it can use the same chosen voice.
+    if (!S.speechVoice && !voices.length && typeof speech.addEventListener === 'function') {
+      let settled = false;
+      let timer;
+      const cleanup = () => {
+        speech.removeEventListener('voiceschanged', onVoices);
+        clearTimeout(timer);
+      };
+      const speakWhenReady = () => {
+        if (settled || requestId !== S.speechWaitId || !S.voiceOn) return;
+        voices = speech.getVoices ? speech.getVoices() : [];
+        if (!voices.length) return;
+        settled = true;
+        cleanup();
+        S.speechVoice = chooseGujaratiFemaleVoice(voices);
+        speakText(message, false);
+      };
+      const onVoices = () => speakWhenReady();
+      speech.addEventListener('voiceschanged', onVoices);
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (requestId === S.speechWaitId && S.voiceOn) speakText(message, false);
+      }, 700);
+      return;
+    }
+    if (!S.speechVoice) S.speechVoice = chooseGujaratiFemaleVoice(voices);
+    const utterance = new window.SpeechSynthesisUtterance(message);
+    utterance.lang = 'gu-IN';
+    if (S.speechVoice) utterance.voice = S.speechVoice;
+    utterance.rate = 0.96;
+    utterance.pitch = 1.12;
+    speech.speak(utterance);
+  } catch (err) {
+    // Browsers without an available speech voice simply keep the visual cue.
+  }
+}
+
+function announceTurn(st) {
+  const seat = st.seats.find(s => s.id === st.turn);
+  if (!seat) return;
+  const name = seat.name.replace(/\s*\(bot\)\s*$/i, '').trim() || 'Player';
+  speakText(st.isLocal ? `Pass the device to ${name}.` : `It's ${name}'s turn.`, true);
+}
+
+function announceChat(message) {
+  const name = String(message.name || 'Player').replace(/\s*\(bot\)\s*$/i, '').trim() || 'Player';
+  const text = String(message.text || '').trim();
+  if (text) speakText(`${name} says: ${text}`, false);
 }
 
 function showPass(name) {
@@ -489,7 +786,17 @@ function renderGame() {
 
   // turn banner
   const banner = $('#turnBanner');
-  if (st.phase === 'over') {
+  if (st.pendingSequence) {
+    const chooser = st.seats.find(s => s.id === st.pendingSequence.by);
+    const name = chooser ? chooser.name : 'Player';
+    if (st.isLocal || st.pendingSequence.by === st.you) {
+      banner.textContent = `Choose sequence ${st.pendingSequence.selectedCount + 1} of ${st.pendingSequence.total}: tap both end cards of a highlighted line.`;
+      banner.className = 'your sequence-picking';
+    } else {
+      banner.textContent = `${name} is choosing the sequence line…`;
+      banner.className = 'sequence-picking';
+    }
+  } else if (st.phase === 'over') {
     banner.textContent = st.winner != null ? '🏆 ' + teamName(st.winner) + ' wins!' : 'Game over';
     banner.className = '';
   } else if (st.isLocal) {
@@ -536,6 +843,53 @@ function renderGame() {
 
 function boardCellEl(i) {
   return document.querySelector(`.cell[data-i="${i}"]`);
+}
+
+function sequenceWindowEndpoints(cells) {
+  const cards = cells.filter(i => !S.st.board[i].corner);
+  return cards.length ? [cards[0], cards[cards.length - 1]] : [];
+}
+
+function paintSequenceHighlights() {
+  if (!S.st) return;
+  document.querySelectorAll('#board .cell').forEach(el => {
+    el.classList.remove('sequence-cell', 'sequence-choice', 'sequence-endpoint', 'sequence-first', 'sequence-next-endpoint');
+    el.style.removeProperty('--seq-color');
+  });
+  for (const seq of S.st.sequences || []) {
+    for (const i of seq.cells) {
+      if (S.st.board[i].chip !== seq.team) continue; // free corners are not highlighted as cards
+      const el = boardCellEl(i);
+      if (el) {
+        el.classList.add('sequence-cell');
+        el.style.setProperty('--seq-color', teamColor(seq.team));
+      }
+    }
+  }
+  const pending = S.st.pendingSequence;
+  if (!pending) return;
+  for (const windowCells of pending.options) {
+    for (const i of windowCells) {
+      if (S.st.board[i].corner) continue;
+      const el = boardCellEl(i);
+      if (el) el.classList.add('sequence-choice');
+    }
+    const ends = sequenceWindowEndpoints(windowCells);
+    for (const i of ends) {
+      const el = boardCellEl(i);
+      if (el) el.classList.add('sequence-endpoint');
+    }
+  }
+  if (S.pendingSequenceFirst == null) return;
+  const first = boardCellEl(S.pendingSequenceFirst);
+  if (first) first.classList.add('sequence-first');
+  for (const windowCells of pending.options) {
+    const ends = sequenceWindowEndpoints(windowCells);
+    if (!ends.includes(S.pendingSequenceFirst)) continue;
+    const next = ends.find(i => i !== S.pendingSequenceFirst);
+    const el = boardCellEl(next);
+    if (el) el.classList.add('sequence-next-endpoint');
+  }
 }
 
 function renderBoard() {
@@ -592,13 +946,18 @@ function renderBoard() {
           el.classList.add('pop');
           S.animatedMoveNo = la.moveNo;
         }
-      } else if (la.type === 'remove' && la.moveNo !== S.animatedMoveNo) {
-        el.classList.add('gone');
-        S.animatedMoveNo = la.moveNo;
+      } else if (la.type === 'remove') {
+        // Keep the exact removed board card highlighted just like a new placement.
+        el.classList.add('last-cell', 'removed-last-cell');
+        if (la.moveNo !== S.animatedMoveNo) {
+          el.classList.add('gone');
+          S.animatedMoveNo = la.moveNo;
+        }
       }
     }
   }
   paintTargets();
+  paintSequenceHighlights();
   bindBoard();
 }
 
@@ -611,7 +970,7 @@ function paintTargets() {
   // clear any stale highlights first
   for (let i = 0; i < 100; i++) {
     const el = boardCellEl(i);
-    if (el) el.classList.remove('target', 'remove-target', 'preview-open', 'preview-soft', 'preview-remove');
+    if (el) el.classList.remove('target', 'remove-target', 'preview-open', 'preview-soft', 'preview-remove', 'card-match');
   }
   if (!S.selUid) return;
   const card = currentHand().find(c => c.uid === S.selUid);
@@ -624,11 +983,12 @@ function paintTargets() {
       const c = st.board[i];
       if (c.corner || c.key !== card.key) continue;
       const el = boardCellEl(i);
+      if (el) el.classList.add('card-match'); // always mark both board copies, even if occupied
       if (c.chip === null) {
         if (canAct) { S.valid.add(i); }
         else if (el) { el.classList.add('preview-open'); S.peekOpen++; }
-      } else if (!canAct && el) {
-        // occupied match — still worth knowing where this card sits
+      } else if (el && !canAct) {
+        // Off-turn occupied matches are informative only, never playable.
         el.classList.add('preview-soft');
       }
     }
@@ -663,6 +1023,41 @@ function bindBoard() {
     const cell = e.target.closest('.cell');
     if (!cell) return;
     const i = +cell.dataset.i;
+    const pending = S.st.pendingSequence;
+    if (pending) {
+      if (!S.st.isLocal && pending.by !== S.st.you) return;
+      if (S.sequenceSubmitting) return;
+      const endpoint = pending.options.some(w => sequenceWindowEndpoints(w).includes(i));
+      if (!endpoint) return;
+      if (S.pendingSequenceFirst == null) {
+        S.pendingSequenceFirst = i;
+        Snd.click();
+        paintSequenceHighlights();
+        return;
+      }
+      if (i === S.pendingSequenceFirst) {
+        S.pendingSequenceFirst = null;
+        paintSequenceHighlights();
+        return;
+      }
+      const pairMatches = pending.options.some(w => {
+        const ends = sequenceWindowEndpoints(w);
+        return ends.length === 2 && ends.includes(S.pendingSequenceFirst) && ends.includes(i);
+      });
+      if (!pairMatches) {
+        S.pendingSequenceFirst = i;
+        paintSequenceHighlights();
+        toast('Choose the other glowing end card from the same line.');
+        return;
+      }
+      S.sequenceSubmitting = true;
+      const pair = [S.pendingSequenceFirst, i];
+      S.pendingSequenceFirst = null;
+      paintSequenceHighlights();
+      wsSend({ t: 'selectSequence', cells: pair, as: S.st.isLocal ? pending.by : undefined });
+      Snd.click();
+      return;
+    }
     // off-turn: preview only — never place
     if (!(S.st.phase === 'playing' && S.st.yourTurn)) {
       if (cell.classList.contains('preview-open') || cell.classList.contains('preview-soft') || cell.classList.contains('preview-remove')) {
@@ -697,6 +1092,14 @@ function renderHand() {
   if (S.passLock) {
     hand.innerHTML = `<div class="hand-lock">${iconSVG('phone', 30)}<span>Cards hidden — pass the device to see them</span></div>`;
     hint.textContent = '🔒 ' + turnSeatName() + "'s cards are locked";
+    return;
+  }
+
+  if (st.pendingSequence) {
+    const chooser = st.seats.find(s => s.id === st.pendingSequence.by);
+    const canChoose = st.isLocal || st.pendingSequence.by === st.you;
+    hint.textContent = canChoose ? 'Sequence choice in progress' : (chooser ? chooser.name : 'Player') + ' is choosing a sequence';
+    hand.innerHTML = `<div class="sequence-pick-note">${iconSVG('info', 20)}<span>${canChoose ? 'Tap both highlighted end cards on the board to choose the exact sequence.' : 'Waiting for the player who placed the token to choose the sequence.'}</span></div>`;
     return;
   }
 
@@ -853,6 +1256,7 @@ function renderPanel() {
       row.className = 'prow';
       const isTurn = S.st.phase === 'playing' && S.st.turn === s.id;
       const color = s.team >= 0 ? teamColor(s.team) : '#555';
+      const canRename = !s.isBot && (s.id === S.st.you || S.st.isLocal);
       row.innerHTML = `<span class="dot" style="background:${color}"></span>
         <span class="pname">${esc(s.name)} ${isTurn ? '▶' : ''}</span>
         <span class="pmeta">
@@ -860,8 +1264,80 @@ function renderPanel() {
           ${s.isBot ? `<span class="tag bot">${s.skill === 'chill' ? 'Chill' : 'Pro'}</span>` : ''}
           ${s.autoPilot ? '<span class="tag afk">Auto</span>' : ''}
           <span class="tag">${s.handCount} cards</span>
+          ${canRename ? `<button class="skill-btn rename-btn" data-rename="${esc(s.id)}" title="Change ${esc(s.name)}'s name">✎ Rename</button>` : ''}
         </span>`;
       body.appendChild(row);
+    }
+    body.querySelectorAll('[data-rename]').forEach(button => {
+      button.onclick = () => {
+        const seat = S.st.seats.find(x => x.id === button.dataset.rename);
+        if (!seat) return;
+        const name = window.prompt('Enter a new name (up to 16 characters)', seat.name);
+        if (name == null) return;
+        const clean = name.trim().slice(0, 16);
+        if (!clean) { toast('Name cannot be empty.', true); return; }
+        wsSend({ t: 'setName', seatId: seat.id, name: clean });
+        if (seat.id === S.st.you) S.name = clean;
+      };
+    });
+    if (S.st.phase !== 'lobby' && S.code) {
+      const roomCard = document.createElement('div');
+      roomCard.className = 'room-code-card';
+      const copyButton = (kind, label, value) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ghost room-copy-mini';
+        button.dataset.copyKind = kind;
+        button.title = 'Copy ' + label;
+        button.setAttribute('aria-label', 'Copy ' + label);
+        button.innerHTML = iconSVG('copy', 14);
+        button.onclick = () => copyText(value).then(ok => toast(ok ? label + ' copied' : 'Could not copy ' + label + '.'));
+        return button;
+      };
+
+      const codeLabel = document.createElement('span');
+      codeLabel.className = 'room-code-label';
+      codeLabel.textContent = 'ROOM CODE';
+      const codeButton = document.createElement('button');
+      codeButton.type = 'button';
+      codeButton.className = 'ghost room-code-copy';
+      codeButton.dataset.copyKind = 'room';
+      codeButton.title = 'Copy room code ' + S.code;
+      codeButton.innerHTML = `<b>${esc(S.code)}</b>${iconSVG('copy', 15)}<span>Copy</span>`;
+      codeButton.onclick = () => copyText(S.code).then(ok => toast(ok ? 'Room code copied' : 'Could not copy room code.'));
+      roomCard.append(codeLabel, codeButton);
+
+      const tokenLabel = document.createElement('span');
+      tokenLabel.className = 'room-detail-label';
+      tokenLabel.textContent = 'YOUR RECONNECT TOKEN';
+      const tokenRow = document.createElement('div');
+      tokenRow.className = 'room-detail-row';
+      const tokenValue = document.createElement('code');
+      tokenValue.className = 'room-detail-value';
+      tokenValue.textContent = S.token || 'Not available';
+      tokenRow.append(tokenValue, copyButton('token', 'reconnect token', S.token || ''));
+      roomCard.append(tokenLabel, tokenRow);
+
+      const rejoinLabel = document.createElement('span');
+      rejoinLabel.className = 'room-detail-label';
+      rejoinLabel.textContent = 'PERSONAL REJOIN LINK';
+      const rejoinUrl = personalRejoinUrl();
+      const rejoinRow = document.createElement('div');
+      rejoinRow.className = 'room-detail-row room-rejoin-row';
+      const rejoinLink = document.createElement('a');
+      rejoinLink.id = 'personalRejoinLink';
+      rejoinLink.className = 'room-detail-value personal-rejoin-link';
+      rejoinLink.href = rejoinUrl; // same tab: closes this socket, then reclaims the same seat
+      rejoinLink.title = 'Open your personal reconnect link in this tab';
+      rejoinLink.textContent = rejoinUrl;
+      rejoinRow.append(rejoinLink, copyButton('url', 'personal rejoin link', rejoinUrl));
+      roomCard.append(rejoinLabel, rejoinRow);
+
+      const warning = document.createElement('span');
+      warning.className = 'room-private-note';
+      warning.textContent = 'Keep your personal link and token private; anyone with them can reclaim your seat.';
+      roomCard.appendChild(warning);
+      body.appendChild(roomCard);
     }
   } else if (S.tab === 'moves') {
     const logs = S.st.log.slice(-40);
@@ -880,6 +1356,44 @@ function renderPanel() {
 function renderChat() {
   const body = $('#panelBody');
   body.innerHTML = '';
+  if (S.st.gameType === 'sequence' && S.st.phase === 'playing' && !S.st.isLocal) {
+    const voiceBox = document.createElement('section');
+    voiceBox.className = 'voice-chat-card';
+    const activeCount = S.st.seats.filter(s => !s.isBot && s.connected && s.voiceActive).length;
+    const voiceStatus = document.createElement('div');
+    voiceStatus.className = 'voice-chat-status';
+    voiceStatus.textContent = S.voiceError || (S.voiceStarting ? 'Requesting microphone access…' : S.voiceJoined
+      ? `Live voice on · ${Math.max(activeCount, 1)} player${Math.max(activeCount, 1) === 1 ? '' : 's'} connected`
+      : activeCount ? `${activeCount} player${activeCount === 1 ? '' : 's'} in voice chat` : 'Voice chat is off');
+    voiceBox.appendChild(voiceStatus);
+    const buttons = document.createElement('div');
+    buttons.className = 'voice-chat-buttons';
+    const joinButton = document.createElement('button');
+    joinButton.type = 'button';
+    joinButton.id = 'voiceJoinToggle';
+    joinButton.className = S.voiceJoined ? 'ghost small' : 'primary small';
+    joinButton.textContent = S.voiceStarting ? 'Connecting…' : S.voiceJoined ? 'Leave voice' : 'Join voice';
+    joinButton.disabled = S.voiceStarting;
+    joinButton.setAttribute('aria-pressed', String(S.voiceJoined));
+    joinButton.onclick = () => S.voiceJoined ? leaveVoice(true) : joinVoice();
+    buttons.appendChild(joinButton);
+    if (S.voiceJoined) {
+      const muteButton = document.createElement('button');
+      muteButton.type = 'button';
+      muteButton.id = 'voiceMuteToggle';
+      muteButton.className = 'ghost small';
+      muteButton.textContent = S.voiceMuted ? 'Unmute mic' : 'Mute mic';
+      muteButton.setAttribute('aria-pressed', String(S.voiceMuted));
+      muteButton.onclick = toggleVoiceMute;
+      buttons.appendChild(muteButton);
+    }
+    voiceBox.appendChild(buttons);
+    const privacy = document.createElement('div');
+    privacy.className = 'voice-chat-note';
+    privacy.textContent = 'Mic is used only after you join. Audio is not recorded; peer-to-peer voice may expose network details, and some firewalls can block it.';
+    voiceBox.appendChild(privacy);
+    body.appendChild(voiceBox);
+  }
   const log = document.createElement('div');
   log.className = 'chat-log';
   const chat = S.st.chat || [];
@@ -1138,7 +1652,17 @@ function wire() {
     S.soundOn = !S.soundOn;
     Snd.setEnabled(S.soundOn);
     $('#btnSound').innerHTML = iconSVG(S.soundOn ? 'sound' : 'mute', 20);
+    $('#btnSound').title = S.soundOn ? 'Sound effects on' : 'Sound effects off';
+    $('#btnSound').setAttribute('aria-pressed', String(S.soundOn));
     if (S.soundOn) Snd.click();
+  };
+  $('#btnVoice').onclick = () => {
+    S.voiceOn = !S.voiceOn;
+    if (!S.voiceOn) {
+      S.speechWaitId++;
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    }
+    renderHeader();
   };
   $('#btnLeave').onclick = leaveToMenu;
   $('#btnNewRoom').onclick = leaveToMenu;

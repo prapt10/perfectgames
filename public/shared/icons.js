@@ -4,6 +4,8 @@
 const ICON_PATHS = {
   home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
   sound: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  voice: '<path d="M12 18a5 5 0 0 0 5-5V7a5 5 0 0 0-10 0v6a5 5 0 0 0 5 5z"/><path d="M19 11v2a7 7 0 0 1-14 0v-2"/><path d="M12 20v3"/><path d="M8 23h8"/>',
+  voiceOff: '<path d="M12 18a5 5 0 0 0 5-5v-2"/><path d="M7 7v6a5 5 0 0 0 8.54 3.54"/><path d="M19 11v2a7 7 0 0 1-1.1 3.78"/><path d="M5 11v2a7 7 0 0 0 11.95 4.95"/><path d="M12 20v3"/><path d="M8 23h8"/><path d="m2 2 20 20"/>',
   mute: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',

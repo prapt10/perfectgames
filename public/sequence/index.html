@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Perfect Games">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="/sequence/style.css?v=8">
+<link rel="stylesheet" href="/sequence/style.css?v=16">
 </head>
 <body>
 
@@ -26,7 +26,8 @@
   <div class="top-actions">
     <button id="btnInstall" class="ghost icon-btn hidden" title="Install app" data-icon="install"></button>
     <button id="btnHome" class="ghost icon-btn" title="Back to menu" data-icon="home"></button>
-    <button id="btnSound" class="ghost icon-btn" title="Sound" data-icon="sound"></button>
+    <button id="btnSound" class="ghost icon-btn" title="Sound effects on" aria-label="Toggle sound effects" aria-pressed="true" data-icon="sound"></button>
+    <button id="btnVoice" class="ghost icon-btn" title="Turn Gujarati female voice for turns and chat off" aria-label="Toggle Gujarati female voice for turn and chat announcements" aria-pressed="true" data-icon="voice"></button>
     <button id="btnLeave" class="ghost icon-btn danger hidden" title="Leave room" data-icon="leave"></button>
   </div>
 </header>
@@ -104,9 +105,7 @@
 
   <!-- ============ GAME ============ -->
   <section id="gameView" class="hidden view">
-    <div id="turnBanner"></div>
     <div id="gameOverBar" class="hidden"></div>
-    <div id="teamStrip"></div>
 
     <div id="gameLayout">
       <div id="boardCol">
@@ -115,6 +114,8 @@
           <div id="handHint">Your cards</div>
           <div id="hand"></div>
         </div>
+        <div id="turnBanner"></div>
+        <div id="teamStrip"></div>
         <div id="feedStrip"></div>
       </div>
       <aside id="sidePanel">
@@ -229,8 +230,8 @@
 
 <script src="/shared/vendor/qrcode.js"></script>
 <script src="/shared/pwa.js"></script>
-<script src="/shared/icons.js?v=5"></script>
+<script src="/shared/icons.js?v=6"></script>
 <script src="/shared/sound.js?v=8"></script>
-<script src="/sequence/app.js?v=8"></script>
+<script src="/sequence/app.js?v=18"></script>
 </body>
 </html>

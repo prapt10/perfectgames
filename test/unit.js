@@ -166,6 +166,7 @@ t('one-eyed jack removes opponent chip, not own/locked/corner chips', () => {
 
   // locked (completed sequence) chip — reject
   for (let i = 0; i < 5; i++) s.board[20 + i * 10].chip = 1; // column 20..60 (row 2..6 col 0)
+  s.sequences[1] = [[20, 30, 40, 50, 60]];
   eng.lockAll(s);
   assert.ok(s.locked.has(20));
   s.hands.p0 = [{ uid: 'j3', key: 'JS' }];
@@ -251,6 +252,11 @@ t('6 in a row is only ONE sequence, not two (2-player game must not win)', () =>
   assert.ok(r.ok, r.error);
 
   assert.strictEqual(s.seqCount[0], 1, '6 consecutive chips still count as only 1 sequence');
+  assert.ok(s.pendingSequence, 'player chooses which five-card window represents the 6-run');
+  assert.strictEqual(s.pendingSequence.target, 1);
+  assert.ok(eng.selectSequence(s, 'p0', [row * 10 + 2, row * 10 + 6]).ok, 'player selects the right-hand window by its endpoints');
+  assert.deepStrictEqual(s.sequences[0], [[row * 10 + 2, row * 10 + 3, row * 10 + 4, row * 10 + 5, row * 10 + 6]]);
+  assert.ok(!s.locked.has(row * 10 + 1), 'the unselected extra chip is not locked as part of the sequence');
   assert.strictEqual(s.phase, 'playing', '6-in-a-row must NOT win a 2-sequence game');
   assert.strictEqual(s.winner, null);
 });
@@ -262,6 +268,7 @@ t('9 in a row legitimately makes two sequences (1-cell overlap allowed)', () => 
   for (let c = 0; c <= 7; c++) s.board[row * 10 + c].chip = 0;
   eng.recomputeSeqCount(s);
   assert.strictEqual(s.seqCount[0], 1, 'sanity: 8-in-a-row is still only 1 sequence');
+  s.sequences[0] = [[row * 10, row * 10 + 1, row * 10 + 2, row * 10 + 3, row * 10 + 4]];
 
   // the 9th chip (col 8) creates windows [0-4] and [4-8], sharing exactly 1 cell — legal
   const cell = row * 10 + 8;
@@ -269,9 +276,14 @@ t('9 in a row legitimately makes two sequences (1-cell overlap allowed)', () => 
   s.hands.p0 = [{ uid: 'ninth', key: '9S' }];
   const r = eng.apply(s, 'p0', { t: 'play', uid: 'ninth', cell });
   assert.ok(r.ok, r.error);
-
-  assert.strictEqual(s.seqCount[0], 2, '9-in-a-row forms 2 valid (1-overlap) sequences');
-  assert.strictEqual(s.phase, 'over', '9-in-a-row should complete a 2-sequence win');
+  assert.ok(s.pendingSequence, 'the player is prompted to choose windows in the overlong run');
+  assert.strictEqual(s.pendingSequence.target, 2, 'a 9-run can contribute two sequences');
+  assert.strictEqual(s.seqCount[0], 1, 'the original sequence remains counted until the player chooses');
+  assert.ok(eng.selectSequence(s, 'p0', [row * 10, row * 10 + 4]).ok, 'first endpoint pair selected');
+  assert.strictEqual(s.pendingSequence.target, 1, 'the second sequence is now requested');
+  assert.ok(eng.selectSequence(s, 'p0', [row * 10 + 4, row * 10 + 8]).ok, 'second endpoint pair selected');
+  assert.strictEqual(s.seqCount[0], 2, 'the two selected windows count as two sequences');
+  assert.strictEqual(s.phase, 'over', 'two selected sequences complete the win');
   assert.strictEqual(s.winner, 0);
 });
 
@@ -304,8 +316,11 @@ t('6 in a diagonal (↙) is only ONE sequence, not two', () => {
 
 t('crossing row + column sharing exactly 1 chip legitimately makes two sequences', () => {
   const s = mk(2);
-  // row 5, cols 0-4
+  // row 5, cols 0-4 (one previously selected sequence)
   for (const cell of [50, 51, 52, 53, 54]) s.board[cell].chip = 0;
+  s.sequences[0] = [[50, 51, 52, 53, 54]];
+  s.seqCount[0] = 1;
+  eng.lockAll(s);
   // column 2, rows 3-7 (shares cell 52 with the row above) — different direction, 1-cell overlap, legal
   for (const cell of [32, 42, 72]) s.board[cell].chip = 0;
   s.board[62].key = '4D';
@@ -345,6 +360,7 @@ t('Rule 2: 5 chips + a corner (virtual 6-run) is still only ONE sequence', () =>
 t('Rule 4: a run bookended by both corners needs 8 real chips (virtual 10) for two sequences', () => {
   const s = mk(2); // row 0: corner(0), cols 1-8 real, corner(9)
   for (const cell of [1, 2, 3, 4, 5, 6]) s.board[cell].chip = 0; // 6 real chips so far (virtual 7 with corner 0)
+  s.sequences[0] = [[0, 1, 2, 3, 4]]; // corner + the first four chips is the fixed corner sequence
   eng.recomputeSeqCount(s);
   assert.strictEqual(s.seqCount[0], 1, 'sanity: corner + 6 real chips (virtual 7) is still only 1 sequence');
 

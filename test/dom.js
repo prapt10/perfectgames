@@ -31,7 +31,27 @@ class MockWS {
 window.WebSocket = MockWS;
 window.AudioContext = class { createOscillator() { return { connect(){}, start(){}, stop(){}, frequency:{ setValueAtTime(){}, exponentialRampToValueAtTime(){} } }; } createGain() { return { connect(){}, gain:{ setValueAtTime(){}, exponentialRampToValueAtTime(){} } }; } destination = {}; currentTime = 0; };
 window.qrcode = () => ({ addData(){}, make(){}, getModuleCount: () => 21, isDark: () => Math.random() < 0.5 });
-window.navigator.clipboard = { writeText: () => Promise.resolve() };
+window.copiedTexts = [];
+window.navigator.clipboard = { writeText: text => { window.copiedTexts.push(text); return Promise.resolve(); } };
+const micTrack = { kind: 'audio', enabled: true, stopped: false, stop() { this.stopped = true; } };
+const micStream = { getTracks: () => [micTrack], getAudioTracks: () => [micTrack] };
+Object.defineProperty(window.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => Promise.resolve(micStream) } });
+window.RTCPeerConnection = class { addTrack() {} close() {} };
+window.spokenMessages = [];
+window.spokenUtterances = [];
+window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+window.speechSynthesis = {
+  getVoices() { return [
+    { name: 'Gujarati Male', lang: 'gu-IN', gender: 'male' },
+    { name: 'Gujarati Female Janki', lang: 'gu-IN', gender: 'female' },
+    { name: 'Microsoft Aditi - English (India)', lang: 'en-IN' },
+  ]; },
+  cancel() {},
+  speak(utterance) {
+    window.spokenMessages.push(utterance.text);
+    window.spokenUtterances.push(utterance);
+  },
+};
 
 // load icons.js, sound.js and app.js in the window
 const strip = s => s.replace(/^['"]use strict['"];\s*/, '');
@@ -48,7 +68,7 @@ function mkState(overrides = {}) {
     board.push({ key: corner ? null : keys[i % 10], chip: null, corner });
   }
   return Object.assign({
-    t: 'state', code: 'ABCDEF', phase: 'playing', you: 's1', hostId: 's1',
+    t: 'state', code: 'ABCDEF', gameType: 'sequence', phase: 'playing', you: 's1', hostId: 's1',
     seats: [
       { id: 's1', name: 'Tester', isBot: false, skill: 'pro', connected: true, autoPilot: false, team: 0, handCount: 6 },
       { id: 'b1', name: 'Nova (bot)', isBot: true, skill: 'pro', connected: true, autoPilot: false, team: 1, handCount: 6 },
@@ -143,8 +163,25 @@ ok(document.querySelectorAll('.team-group').length === 2, 'two team groups rende
 ok(document.querySelectorAll('.tg-members .prow').length === 4, 'all 4 players shown inside team groups');
 
 // 2. game render
-MockWS.emit(mkState());
+MockWS.emit(mkState({ rejoinToken: 'server-token-abc' }));
 ok(document.querySelector('#gameView') && !document.querySelector('#gameView').classList.contains('hidden'), 'game view visible');
+document.querySelector('.panel-tabs button[data-tab="chat"]').click();
+ok(document.querySelector('#voiceJoinToggle') && document.querySelector('#voiceJoinToggle').textContent === 'Join voice', 'ongoing Sequence chat offers an explicit Join voice control');
+ok(document.querySelector('.voice-chat-note').textContent.includes('not recorded'), 'voice chat explains microphone use and recording privacy');
+document.querySelector('.panel-tabs button[data-tab="players"]').click();
+ok(!!document.querySelector('#panelBody .room-code-card') && document.querySelector('#panelBody .room-code-card').textContent.includes('ABCDEF'), 'room code appears at the bottom of the Players tab during play');
+document.querySelector('#panelBody .room-code-copy').click();
+ok(window.copiedTexts.at(-1) === 'ABCDEF', 'room code in the Players tab copies on tap');
+const personalLink = document.querySelector('#personalRejoinLink');
+const personalUrl = new URL(personalLink.href);
+const displayedToken = document.querySelector('.room-detail-row code').textContent;
+ok(personalUrl.searchParams.get('r') === 'ABCDEF' && personalUrl.searchParams.get('p') === displayedToken, 'personal link contains the room code and matching reconnect token');
+ok(displayedToken === 'server-token-abc', 'client displays the reconnect token issued for its server seat');
+ok(personalLink.getAttribute('target') == null, 'personal rejoin link opens in the same tab to reclaim the seat');
+document.querySelector('[data-copy-kind="token"]').click();
+ok(window.copiedTexts.at(-1) === displayedToken, 'reconnect token copies from the Players tab');
+document.querySelector('[data-copy-kind="url"]').click();
+ok(window.copiedTexts.at(-1) === personalLink.href, 'full tokenized rejoin URL copies from the Players tab');
 ok(document.querySelectorAll('#board .cell').length === 100, 'board has 100 cells');
 ok(document.querySelectorAll('#board .cell.corner').length === 4, 'board has 4 free corners');
 ok(document.querySelectorAll('#board .cell .c-r').length === 192, 'every card shows corner ranks (2 per card)');
@@ -155,6 +192,11 @@ ok(document.querySelectorAll('#board .cell.red-suit').length > 0 && document.que
 ok(document.querySelectorAll('#hand .card').length === 4, 'hand shows 4 cards');
 ok(document.querySelector('#hand .card.dead-card'), 'dead card is marked');
 ok(document.querySelector('#turnBanner').classList.contains('your'), 'turn banner shows your turn');
+ok(!!(document.querySelector('#handArea').compareDocumentPosition(document.querySelector('#turnBanner')) & window.Node.DOCUMENT_POSITION_FOLLOWING), 'turn banner is positioned below the hand');
+ok(window.spokenMessages.at(-1) === "It's Tester's turn.", 'voice announces the active player on game start');
+ok(window.spokenUtterances.at(-1).lang === 'gu-IN', 'turn announcement requests Gujarati');
+ok(window.spokenUtterances.at(-1).voice.name.includes('Janki'), 'available feminine Gujarati voice is preferred');
+ok(document.querySelector('#btnVoice').getAttribute('aria-pressed') === 'true', 'voice announcements are enabled by default');
 
 // 2b. jack cards have the new redesigned UI
 ok(!!document.querySelector('#hand .card.jack.two-eye .c-pill'), 'wild jack shows WILD pill');
@@ -185,6 +227,7 @@ ok(discardSent, 'discard jack sent with cell=null');
 
 // 4. play action via board click
 MockWS.emit(mkState({ moveNo: 2 }));
+ok(window.spokenMessages.length === 1, 'same-turn state updates do not repeat the voice announcement');
 const c1 = [...document.querySelectorAll('#hand .card')][0];
 c1.click();
 const target = document.querySelector('#board .cell.target');
@@ -211,9 +254,33 @@ cards6[2].click(); // JS
 ok(document.querySelectorAll('#board .cell.remove-target').length === 1, 'opponent chip highlighted for removal');
 document.querySelector('#board .cell.remove-target').click();
 ok(MockWS.inst.sent.some(s => s.t === 'playJack1' && s.cell === 6), 'removal sent with target cell');
+const removedState = mkState({
+  moveNo: 5, turn: 'b1', yourTurn: false,
+  lastAction: { type: 'remove', by: 's1', team: 0, cell: 6, cardKey: 'JS', moveNo: 5 },
+});
+MockWS.emit(removedState);
+ok(document.querySelector('.cell[data-i="6"]').classList.contains('last-cell'), 'removed board card receives the same bright last-move highlight');
+
+// 6b. explicitly choose the exact five-card window in an overlong line
+const seqPickState = mkState({
+  moveNo: 6, turn: 's1', yourTurn: true, seqCount: [1, 0],
+  sequences: [{ team: 0, cells: [30, 31, 32, 33, 34] }],
+  pendingSequence: {
+    by: 's1', team: 0, target: 1, total: 1, selectedCount: 0,
+    options: [[30, 31, 32, 33, 34], [31, 32, 33, 34, 35]],
+  },
+});
+[30, 31, 32, 33, 34, 35].forEach(i => { seqPickState.board[i].chip = 0; });
+MockWS.emit(seqPickState);
+ok([30, 31, 32, 33, 34].every(i => document.querySelector(`.cell[data-i="${i}"]`).classList.contains('sequence-cell')), 'selected five-card segment gets a strong sequence highlight');
+ok(!document.querySelector('.cell[data-i="35"]').classList.contains('sequence-cell'), 'extra card in the overlong line is not included in the selected sequence');
+document.querySelector('.cell[data-i="31"]').click();
+ok(document.querySelector('.cell[data-i="35"]').classList.contains('sequence-next-endpoint'), 'first endpoint highlights its matching far endpoint');
+document.querySelector('.cell[data-i="35"]').click();
+ok(MockWS.inst.sent.some(m => m.t === 'selectSequence' && m.cells[0] === 31 && m.cells[1] === 35), 'choosing both ends submits the selected five-card window');
 
 // 7. winner overlay
-const st7 = mkState({ moveNo: 5, phase: 'over', winner: 0, seqCount: [2, 0], yourTurn: false, turn: 's1' });
+const st7 = mkState({ moveNo: 7, phase: 'over', winner: 0, seqCount: [2, 0], yourTurn: false, turn: 's1' });
 MockWS.emit(st7);
 ok(!document.querySelector('#winnerOverlay').classList.contains('hidden'), 'winner overlay visible');
 ok(document.querySelector('#winTitle').textContent.includes('Tester'), 'winner name shown');
@@ -232,7 +299,7 @@ ok(document.querySelector('#gameOverBar').classList.contains('hidden') === false
 
 // 7c. hotseat: hands switch with the turn
 const stH = mkState({
-  isLocal: true, moveNo: 6, turn: 's1', yourTurn: true, hand: [],
+  isLocal: true, moveNo: 8, turn: 's1', yourTurn: true, hand: [],
   seats: [
     { id: 's1', name: 'Ann', isBot: false, connected: true, autoPilot: false, team: 0, handCount: 6 },
     { id: 's2', name: 'Bob', isBot: false, connected: true, autoPilot: false, team: 1, handCount: 6 },
@@ -247,9 +314,10 @@ MockWS.emit(stH);
 ok(document.querySelectorAll('#hand .card').length === 2, 'hotseat shows current player hand (Ann, 2 cards)');
 ok(document.querySelector('#turnBanner').textContent.includes('Ann'), 'hotseat banner shows Ann\'s turn');
 // Bob's turn → pass overlay HOLDS, hand locked until OK
-const stH2 = Object.assign({}, stH, { moveNo: 7, turn: 's2', localHands: stH.localHands });
+const stH2 = Object.assign({}, stH, { moveNo: 9, turn: 's2', localHands: stH.localHands });
 MockWS.emit(stH2);
 ok(document.querySelector('#turnBanner').textContent.includes('Bob'), 'hotseat banner shows Bob\'s turn');
+ok(window.spokenMessages.at(-1) === 'Pass the device to Bob.', 'hotseat voice prompts the next player to take the device');
 ok(!document.querySelector('#passOverlay').classList.contains('hidden'), 'pass-the-device overlay shown');
 ok(document.querySelector('#passName').textContent === 'Bob', 'overlay names the next player');
 ok(!!document.querySelector('#passOk'), 'overlay has an OK button');
@@ -261,17 +329,43 @@ ok(document.querySelector('#passOverlay').classList.contains('hidden'), 'overlay
 ok(document.querySelectorAll('#hand .card').length === 2, 'hand revealed with Bob\'s cards after OK');
 const firstCard = document.querySelector('#hand .card');
 ok(firstCard.textContent.includes('K') || firstCard.textContent.includes('J'), 'hand switched to Bob\'s cards (KH/JS visible)');
+const speechCount = window.spokenMessages.length;
+document.querySelector('#btnVoice').click();
+const stH3 = Object.assign({}, stH, { moveNo: 10, turn: 's1', localHands: stH.localHands });
+MockWS.emit(stH3);
+ok(window.spokenMessages.length === speechCount, 'voice toggle silences subsequent turn announcements');
+ok(document.querySelector('#btnVoice').getAttribute('aria-pressed') === 'false', 'voice toggle reflects the off state');
 
-// 8. chat renders
+// 8. chat renders and is read aloud when voice is enabled
+document.querySelector('#btnVoice').click(); // re-enable voice after mute test
 MockWS.emit({ t: 'chat', chat: [{ name: 'Nova', text: 'gl hf', at: Date.now() }] });
+ok(window.spokenMessages.at(-1) === 'Nova says: gl hf', 'new chat messages are spoken aloud with the sender name');
+ok(window.spokenUtterances.at(-1).voice === window.spokenUtterances[0].voice, 'turn and chat announcements use the same selected voice');
 // switch to chat tab
 const tabs = [...document.querySelectorAll('.panel-tabs button')];
 tabs.find(b => b.dataset.tab === 'chat').click();
 ok(document.querySelector('.chat-log .msg .who').textContent === 'Nova', 'chat message rendered');
+ok(!document.querySelector('#voiceJoinToggle'), 'same-device hotseat does not offer network voice chat');
 
 // 9. error toast
 MockWS.emit({ t: 'error', msg: 'It is not your turn.' });
 ok(document.querySelector('#toasts .toast.err'), 'error toast shown');
 
-console.log(failed ? failed + ' FAILED / ' + passed + ' passed' : 'ALL ' + passed + ' DOM TESTS PASSED');
-process.exit(failed ? 1 : 0);
+(async () => {
+  // The browser permission prompt is represented by a fake stream here.
+  MockWS.emit(mkState({ moveNo: 10, lastAction: null, isLocal: false, seats: [
+    { id: 's1', name: 'Tester', isBot: false, connected: true, voiceActive: false, autoPilot: false, team: 0, handCount: 4 },
+    { id: 's2', name: 'Friend', isBot: false, connected: true, voiceActive: false, autoPilot: false, team: 1, handCount: 4 },
+  ] }));
+  document.querySelector('.panel-tabs button[data-tab="chat"]').click();
+  document.querySelector('#voiceJoinToggle').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  ok(MockWS.inst.sent.some(m => m.t === 'voicePresence' && m.enabled === true), 'joining voice requests microphone and broadcasts voice presence');
+  ok(!!document.querySelector('#voiceMuteToggle'), 'joined voice exposes a separate mic mute control');
+  document.querySelector('#voiceMuteToggle').click();
+  ok(micTrack.enabled === false && document.querySelector('#voiceMuteToggle').textContent === 'Unmute mic', 'mute control disables the local microphone track');
+  document.querySelector('#voiceJoinToggle').click();
+  ok(micTrack.stopped && MockWS.inst.sent.some(m => m.t === 'voicePresence' && m.enabled === false), 'leaving voice stops the microphone and clears presence');
+  console.log(failed ? failed + ' FAILED / ' + passed + ' passed' : 'ALL ' + passed + ' DOM TESTS PASSED');
+  process.exit(failed ? 1 : 0);
+})().catch(err => { console.error(err); process.exit(1); });

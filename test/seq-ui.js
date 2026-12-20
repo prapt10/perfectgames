@@ -107,6 +107,7 @@ const cards7H = [...handCards()].find(c => c.textContent.includes('7'));
 cards7H.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(cell(13).classList.contains('preview-open'), 'off-turn tap: matching open cell shows preview-open');
 ok(cell(12).classList.contains('preview-soft'), 'off-turn tap: covered matching cell shows preview-soft');
+ok(cell(12).classList.contains('card-match') && cell(13).classList.contains('card-match'), 'both matching board copies highlight even when one is already occupied');
 ok(!cell(13).classList.contains('target'), 'off-turn: no playable gold targets');
 const hint = document.getElementById('handHint');
 ok(/Preview/.test(hint.textContent), 'hint says preview off-turn');
@@ -117,6 +118,7 @@ ok(MockWS.inst.sent.length === sentBefore, 'board tap during preview sends nothi
 // deselect
 cards7H.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(!cell(13).classList.contains('preview-open'), 'deselect clears preview');
+ok(!cell(12).classList.contains('card-match') && !cell(13).classList.contains('card-match'), 'deselect clears both matching-card highlights');
 
 // one-eyed jack preview
 const jack1 = [...handCards()].find(c => c.textContent.includes('J') && c.classList.contains('one-eye'));
@@ -130,7 +132,8 @@ MockWS.emit(mkState({ turn: 's1', yourTurn: true, lastAction: { type: 'place', b
 const card7H2 = [...document.querySelectorAll('#hand .card')].find(c => c.textContent.includes('7'));
 card7H2.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(cell(13).classList.contains('target'), 'on-turn tap: matching open cell shows gold target');
-ok(cell(12).classList.contains('preview-soft') === false && !cell(12).classList.contains('target'), 'covered match is not a target on your turn');
+ok(cell(12).classList.contains('card-match'), 'on-turn tap: occupied matching card is highlighted too');
+ok(cell(12).classList.contains('preview-soft') === false && !cell(12).classList.contains('target'), 'covered match is highlighted but remains unplayable');
 cell(13).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 const sent = MockWS.inst.sent[MockWS.inst.sent.length - 1];
 ok(sent && sent.t === 'play' && sent.uid === 'c1' && sent.cell === 13, 'on-turn board tap sends play');

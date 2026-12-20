@@ -10,6 +10,7 @@
 const path = require('path');
 const express = require('express');
 const http = require('http');
+const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
 const seq = require('./src/sequence.js');
 const ludo = require('./src/ludo.js');
@@ -47,6 +48,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const rooms = new Map(); // code -> room
 const CODE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_SEATS = 6;
+const newReconnectToken = () => crypto.randomBytes(24).toString('base64url');
 
 function newCode() {
   let c = '';
@@ -120,7 +122,7 @@ function broadcast(room) {
 
 function seqPub(room) {
   const g = room.game;
-  if (!g) return { board: null, hand: null, turn: null, winner: null, locked: [], lastAction: null, log: [] };
+  if (!g) return { board: null, hand: null, turn: null, winner: null, locked: [], sequences: [], pendingSequence: null, lastAction: null, log: [] };
   return {
     teams: g.seats.reduce((acc, s) => {
       if (!acc[s.team]) acc[s.team] = [];
@@ -134,6 +136,15 @@ function seqPub(room) {
     deckCount: g.deck.length,
     discardCount: g.discard.length,
     locked: Array.from(g.locked),
+    sequences: (g.sequences || []).flatMap((items, team) => items.map(cells => ({ team, cells: cells.slice() }))),
+    pendingSequence: g.pendingSequence ? {
+      by: g.pendingSequence.by,
+      team: g.pendingSequence.team,
+      target: g.pendingSequence.target,
+      total: g.pendingSequence.total,
+      selectedCount: g.pendingSequence.selected.length,
+      options: g.pendingSequence.options.map(cells => cells.slice()),
+    } : null,
     turn: seq.turnOf(g),
     winner: g.winner,
     lastAction: g.lastAction,
@@ -210,6 +221,7 @@ function pubState(room) {
       id: s.id, name: s.name, isBot: s.isBot, skill: s.skill,
       connected: s.isBot ? true : (room.local ? true : !!(s.ws && s.ws.readyState === 1)),
       autoPilot: !s.isBot && s.disconnected && !!room.game,
+      voiceActive: room.type === 'sequence' && !!s.voiceActive,
       team: s.team,
       color: room.type === 'ludo' ? ludo.colorFor(room.seats.length, room.seats.indexOf(s)) : undefined,
     })),
@@ -229,6 +241,8 @@ function pubState(room) {
 function viewerState(room, viewerSeatId) {
   const st = pubState(room);
   st.you = viewerSeatId;
+  const viewerSeat = seatOf(room, viewerSeatId);
+  st.rejoinToken = viewerSeat && !viewerSeat.isBot ? viewerSeat.token : null;
   if (room.type === 'ludo') {
     st.hand = [];
     st.yourTurn = room.game ? room.game.phase === 'playing' && st.turn === viewerSeatId : false;
@@ -376,6 +390,16 @@ function isBotTurn(room) {
 function seqBotStep(room) {
   const s = currentSeat(room);
   const g = room.game;
+  if (g.pendingSequence && g.pendingSequence.by === s.id) {
+    const window = g.pendingSequence.options[0];
+    const endpoints = seq.sequenceEndpoints(g, window);
+    const picked = seq.selectSequence(g, s.id, endpoints);
+    if (picked.ok) {
+      broadcast(room);
+      if (g.phase === 'playing') scheduleBot(room);
+    }
+    return;
+  }
   const dead = seq.deadCards(g, s.id);
   if (dead.length) {
     const r = seq.apply(g, s.id, { t: 'swap', uid: dead[0] });
@@ -599,6 +623,7 @@ function tbStartTimers(room) {
 /* ---------------- game lifecycle ---------------- */
 
 function startGame(room) {
+  room.seats.forEach(s => { s.voiceActive = false; });
   const seats = room.seats.map(s => ({ id: s.id, name: s.name, isBot: s.isBot, skill: s.skill, team: s.team }));
   room.game = room.type === 'ludo' ? ludo.createGame({ seats })
     : room.type === 'uno' ? uno.createGame({ seats })
@@ -675,7 +700,7 @@ wss.on('connection', (ws) => {
         if (ws.roomCode) return;
         const room = createRoom(msg.game);
         const id = newSeatId();
-        room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || null, ws, disconnected: false, autoPilot: false, team: -1 });
+        room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
         room.hostId = id;
         ws.roomCode = room.code;
         ws.seatId = id;
@@ -695,7 +720,7 @@ wss.on('connection', (ws) => {
         if (!existing) existing = room.seats.find(s => !s.isBot && s.disconnected && !s.autoPilot && s.name === name && !s.token);
         if (!existing && !token) existing = room.seats.find(s => !s.isBot && s.disconnected && s.name === name);
         if (existing) {
-          existing.ws = ws; existing.disconnected = false; existing.autoPilot = false; existing.token = token || existing.token;
+          existing.ws = ws; existing.disconnected = false; existing.autoPilot = false; existing.token = token || existing.token || newReconnectToken();
           ws.roomCode = room.code; ws.seatId = existing.id;
           room.lastActive = Date.now();
           sendTo(room, existing.id);
@@ -705,7 +730,7 @@ wss.on('connection', (ws) => {
         if (room.game) { sendErr(ws, 'Game in progress — the room is locked until a rematch.'); return; }
         if (room.seats.length >= MAX_SEATS) { sendErr(ws, 'Room is full (6 players max).'); return; }
         const id = newSeatId();
-        room.seats.push({ id, name, isBot: false, skill: 'pro', token, ws, disconnected: false, autoPilot: false, team: -1 });
+        room.seats.push({ id, name, isBot: false, skill: 'pro', token: token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
         if (!room.hostId) room.hostId = id;
         ws.roomCode = room.code;
         ws.seatId = id;
@@ -744,8 +769,24 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'setName': {
-        if (!room || !mySeat || room.game) return;
-        mySeat.name = sanitizeName(msg.name);
+        if (!room || !mySeat) return;
+        // During a game only Sequence supports renaming; all other games keep
+        // their existing lobby-only name behavior.
+        if (room.game && room.type !== 'sequence') return;
+        let seat = mySeat;
+        if (room.local && room.type === 'sequence' && msg.seatId) seat = seatOf(room, String(msg.seatId));
+        else if (msg.seatId && String(msg.seatId) !== mySeat.id) {
+          sendErr(ws, 'You can only change your own name.');
+          return;
+        }
+        if (!seat || seat.isBot) return;
+        seat.name = sanitizeName(msg.name);
+        // The Sequence engine has its own seat snapshot for move-log names.
+        if (room.game && room.type === 'sequence') {
+          const gameSeat = room.game.seats.find(s => s.id === seat.id);
+          if (gameSeat) gameSeat.name = seat.name;
+        }
+        room.lastActive = Date.now();
         broadcast(room);
         break;
       }
@@ -787,7 +828,7 @@ wss.on('connection', (ws) => {
         if (ws.roomCode) return;
         const room = createRoom(msg.game);
         const id = newSeatId();
-        room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || null, ws, disconnected: false, autoPilot: false, team: -1 });
+        room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
         room.hostId = id;
         ws.roomCode = room.code;
         ws.seatId = id;
@@ -817,7 +858,7 @@ wss.on('connection', (ws) => {
           room.ticketsPerPlayer = Math.min(2, Math.max(1, +msg.tickets || 1));
           room.tbSpeed = [2000, 4000, 6000].includes(+msg.speed) ? +msg.speed : 4000;
         }
-        const token = msg.token || null;
+        const token = msg.token || newReconnectToken();
         names.forEach((nm, i) => {
           room.seats.push({
             id: newSeatId(), name: nm, isBot: false, skill: 'pro', token,
@@ -838,6 +879,20 @@ wss.on('connection', (ws) => {
         break;
       }
       // ---- sequence actions ----
+      case 'selectSequence': {
+        if (!room || !mySeat || !room.game || room.type !== 'sequence') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) {
+          const asSeat = seatOf(room, String(msg.as));
+          if (asSeat && seq.turnOf(room.game) === asSeat.id) seatId = asSeat.id;
+        }
+        const r = seq.selectSequence(room.game, seatId, msg.cells);
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now();
+        broadcast(room);
+        scheduleBot(room);
+        break;
+      }
       case 'play':
       case 'playJack1':
       case 'swap': {
@@ -1069,6 +1124,33 @@ wss.on('connection', (ws) => {
         tbSchedule(room);
         break;
       }
+      case 'voicePresence': {
+        if (!room || !mySeat || room.type !== 'sequence' || room.local) return;
+        const enabled = msg.enabled === true && !!room.game && room.game.phase === 'playing';
+        mySeat.voiceActive = enabled;
+        room.lastActive = Date.now();
+        broadcast(room);
+        break;
+      }
+      case 'voiceSignal': {
+        if (!room || !mySeat || room.type !== 'sequence' || room.local || !room.game || room.game.phase !== 'playing' || !mySeat.voiceActive) return;
+        const target = seatOf(room, String(msg.to || ''));
+        const signal = msg.signal;
+        if (!target || target.isBot || !target.voiceActive || !target.ws || target.ws.readyState !== 1 || !signal || typeof signal !== 'object') return;
+        let safeSignal = null;
+        if ((signal.kind === 'offer' || signal.kind === 'answer') && signal.description &&
+            signal.description.type === signal.kind && typeof signal.description.sdp === 'string' && signal.description.sdp.length <= 20000) {
+          safeSignal = { kind: signal.kind, description: { type: signal.kind, sdp: signal.description.sdp } };
+        } else if (signal.kind === 'candidate' && signal.candidate && typeof signal.candidate.candidate === 'string' && signal.candidate.candidate.length <= 4096) {
+          safeSignal = { kind: 'candidate', candidate: {
+            candidate: signal.candidate.candidate,
+            sdpMid: typeof signal.candidate.sdpMid === 'string' ? signal.candidate.sdpMid.slice(0, 128) : null,
+            sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
+          } };
+        }
+        if (safeSignal) target.ws.send(JSON.stringify({ t: 'voiceSignal', from: mySeat.id, signal: safeSignal }));
+        break;
+      }
       case 'chat': {
         if (!room || !mySeat) return;
         const text = String(msg.text || '').replace(/[<>&]/g, '').trim().slice(0, 200);
@@ -1092,6 +1174,7 @@ wss.on('connection', (ws) => {
     if (!seat || seat.ws !== ws) return;
     seat.ws = null;
     seat.disconnected = true;
+    seat.voiceActive = false;
 
     if (!room.game) {
       // lobby: keep the seat briefly so a refresh reclaims it (host stays host)
