@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Spyfall — one of you is the spy. Ask questions, bluff, and find the secret location before time runs out.">
+<title>Spyfall · Perfect Games</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=2">
+<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png?v=2">
+<link rel="shortcut icon" href="/favicon.ico?v=2">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b1020">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2">
+<link rel="stylesheet" href="/spyfall/style.css?v=2">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brand-mark">✦</span> PERFECT&nbsp;GAMES</a>
+  <div class="top-actions"><button id="btnHome" class="icon-btn" title="Home">⌂</button><button id="btnSound" class="icon-btn" title="Sound">♪</button><button id="btnLeave" class="icon-btn hidden" title="Leave room">↗</button></div>
+</header>
+<main>
+  <section id="modeView" class="view mode-view">
+    <div class="hero">
+      <div class="spy-art" aria-hidden="true"><span class="art-eye">◉</span><span class="art-line"></span><span class="art-tag">WHO'S THE SPY?</span></div>
+      <p class="eyebrow">A SOCIAL DEDUCTION PARTY GAME</p>
+      <h1>SPY<span>FALL</span></h1>
+      <p class="lede">Everyone knows the location… except the spy. Ask clever questions, keep your cover, and catch the impostor before the clock hits zero.</p>
+      <div class="feature-pills"><span>👥 3–8 players</span><span>⏱ 5-minute rounds</span><span>🕵️ Secret roles</span></div>
+      <label class="name-label" for="modeName">Your name</label>
+      <input id="modeName" class="text-input name-input" maxlength="16" placeholder="What should we call you?" autocomplete="off">
+      <div class="mode-actions">
+        <button id="btnOnline" class="action-card online"><span class="action-icon">↗</span><b>Create online room</b><small>Invite friends with a room code</small></button>
+        <button id="btnLocal" class="action-card local"><span class="action-icon">◎</span><b>Pass &amp; play</b><small>One screen, secret role handoffs</small></button>
+      </div>
+      <div class="join-box"><span>HAVE A ROOM CODE?</span><div class="join-row"><input id="joinCode" class="text-input" maxlength="6" placeholder="ENTER CODE" autocomplete="off"><button id="joinBtn" class="btn-primary">Join room</button></div></div>
+      <p class="footnote">No download · no account · just your friends and a suspicious amount of questions</p>
+    </div>
+  </section>
+
+  <section id="lobbyView" class="view hidden">
+    <div class="lobby-card">
+      <div class="eyebrow">THE BRIEFING ROOM</div><h2 id="lobbyTitle">Gather your team</h2><p id="lobbySub">At least three players are needed for a round.</p>
+      <div id="inviteArea"></div>
+      <div class="players-head"><b>Players</b><span id="seatCount">0 / 8</span></div>
+      <div id="playerList" class="player-list"></div>
+      <div id="lobbyControls"></div>
+      <div class="rule-note">One player is the spy. Ask each other questions without giving away the location. The spy can try to guess it at any time.</div>
+    </div>
+  </section>
+
+  <section id="gameView" class="view hidden">
+    <div class="game-heading"><div><p class="eyebrow">ROUND <span id="roundNo">1</span> · FIND THE IMPOSTOR</p><h2 id="phaseTitle">The questioning begins</h2></div><div id="timer" class="timer">05:00</div></div>
+    <div id="turnBanner" role="status" aria-live="polite"></div>
+    <div class="game-columns">
+      <section class="main-panel">
+        <div id="roleCard" class="role-card"></div>
+        <div id="actionPanel" class="action-panel"></div>
+        <div class="panel-divider"><span>TABLE TALK</span><i></i></div>
+        <div id="history" class="history"></div>
+      </section>
+      <aside class="players-panel"><div class="panel-divider"><span>PLAYERS</span><i></i></div><div id="gamePlayers" class="game-players"></div><div class="tactics"><b>Quick tips</b><p>Ask about details only someone at the location would know. Answers that are too specific can help the spy.</p></div></aside>
+    </div>
+    <div id="gameOverBar" class="hidden"></div>
+    <div id="winnerOverlay" class="overlay hidden"><div class="result-card"><div class="result-icon" id="resultIcon">✦</div><p class="eyebrow">ROUND REVEALED</p><h2 id="resultTitle">Players win</h2><p id="resultText"></p><div id="revealList" class="reveal-list"></div><div class="result-actions"><button id="btnRematch" class="btn-primary hidden">Play again</button><button id="btnNewRoom" class="btn-secondary">Back to Spyfall</button></div></div></div>
+  </section>
+</main>
+
+<div id="localSetup" class="overlay hidden"><div class="modal-card"><button class="modal-close" id="localClose" aria-label="Close">×</button><p class="eyebrow">PASS &amp; PLAY</p><h2>Set the table</h2><label for="localCount">Players</label><select id="localCount" class="text-input"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select><div id="localNames" class="name-list"></div><button id="startLocal" class="btn-primary full">Start Spyfall</button></div></div>
+<div id="passOverlay" class="overlay hidden"><div class="pass-card"><div class="pass-orb">◉</div><p class="eyebrow">KEEP YOUR ROLE SECRET</p><h2>Pass the device to</h2><div id="passName" class="pass-name"></div><p>Make sure nobody else can see your screen.</p><button id="passOk" class="btn-primary full">I'm ready — reveal my role</button></div></div>
+<div id="actionModal" class="overlay hidden"><div class="modal-card"><button class="modal-close" id="actionClose" aria-label="Close">×</button><p class="eyebrow" id="actionEyebrow">MAKE YOUR MOVE</p><h2 id="actionTitle">Choose</h2><p id="actionHelp"></p><div id="actionOptions" class="choice-list"></div><button id="actionConfirm" class="btn-primary full">Confirm</button></div></div>
+<div id="joinModal" class="overlay hidden"><div class="modal-card"><button class="modal-close" id="joinClose" aria-label="Close">×</button><p class="eyebrow">JOIN THE BRIEFING</p><h2>Your cover name</h2><input id="joinName" class="text-input" maxlength="16" placeholder="Name"><p id="joinNote" class="modal-note"></p><button id="joinConfirm" class="btn-primary full">Join room</button></div></div>
+<div id="connBanner" class="conn hidden">Connection lost — reconnecting…</div><div id="toasts" class="toasts"></div>
+<script src="/shared/pwa.js"></script><script src="/shared/sound.js?v=8"></script><script src="/spyfall/app.js?v=2"></script>
+</body>
+</html>

@@ -549,6 +549,12 @@ function renderTokens() {
       el.className = 'tok';
       el.style.setProperty('--c', HEX[colorIdx]);
       el.textContent = tk.idx + 1;
+      el.setAttribute('aria-label', COLOR_NAMES[colorIdx] + ' token ' + (tk.idx + 1) + (tk.state === 'base' ? ', in base' : tk.state === 'done' ? ', home' : ''));
+      el.title = COLOR_NAMES[colorIdx] + ' token ' + (tk.idx + 1);
+      if (colorIdx === legalColor && legal.includes(tk.idx)) {
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+      }
       // offset when sharing a cell
       const key = tk.cell[0] + ',' + tk.cell[1];
       const n = cellCounts[key];
@@ -570,13 +576,19 @@ function renderTokens() {
       layer.appendChild(el);
     }
   }
-  layer.onclick = e => {
-    const t = e.target.closest('.tok.can-move');
-    if (!t) return;
+  const moveSelected = t => {
+    if (!t || !t.classList.contains('can-move')) return;
     const token = +t.dataset.token;
     const st2 = S.st;
     wsSend({ t: 'move', token, as: st2.isLocal ? st2.turn : undefined });
     Snd.click();
+  };
+  layer.onclick = e => moveSelected(e.target.closest('.tok.can-move'));
+  layer.onkeydown = e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.tok.can-move')) {
+      e.preventDefault();
+      moveSelected(e.target.closest('.tok.can-move'));
+    }
   };
 }
 
@@ -741,10 +753,18 @@ function renderWinner() {
 
 function fitBoard() {
   const wrap = $('#boardWrap');
-  if (!wrap) return;
-  const w = Math.max(200, wrap.clientWidth - 2);
-  const availH = Math.max(320, window.innerHeight - 210);
-  const cell = Math.max(18, Math.min(56, Math.floor(Math.min(w / 15.3, availH / 15.3))));
+  const board = $('#board');
+  if (!wrap || !board) return;
+  const num = value => parseFloat(value) || 0;
+  const wrapStyle = getComputedStyle(wrap);
+  const boardStyle = getComputedStyle(board);
+  const width = Math.max(200, wrap.clientWidth - num(wrapStyle.paddingLeft) - num(wrapStyle.paddingRight));
+  const height = Math.max(320, window.innerHeight - 210);
+  const extrasX = num(boardStyle.paddingLeft) + num(boardStyle.paddingRight) +
+    num(boardStyle.columnGap) * 14 + num(boardStyle.borderLeftWidth) + num(boardStyle.borderRightWidth);
+  const extrasY = num(boardStyle.paddingTop) + num(boardStyle.paddingBottom) +
+    num(boardStyle.rowGap) * 14 + num(boardStyle.borderTopWidth) + num(boardStyle.borderBottomWidth);
+  const cell = Math.max(18, Math.min(56, Math.floor(Math.min((width - extrasX) / 15, (height - extrasY) / 15))));
   document.documentElement.style.setProperty('--cell', cell + 'px');
 }
 

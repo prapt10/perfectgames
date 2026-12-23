@@ -4,7 +4,8 @@
  * In-memory rooms only: no database, no files, no accounts.
  * Rooms die when everyone leaves. Full state is pushed to
  * clients after every change (small payloads, dead simple sync).
- * Games: sequence, ludo
+ * Games: Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf,
+ * Skull, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola / Housie
  * ============================================================ */
 
 const path = require('path');
@@ -14,6 +15,12 @@ const crypto = require('node:crypto');
 const { WebSocketServer } = require('ws');
 const seq = require('./src/sequence.js');
 const ludo = require('./src/ludo.js');
+const monopolyDeal = require('./src/monopolydeal.js');
+const spyfall = require('./src/spyfall.js');
+const mafia = require('./src/mafia.js');
+const skull = require('./src/skull.js');
+const sixnimmt = require('./src/sixnimmt.js');
+const loveletter = require('./src/loveletter.js');
 const uno = require('./src/uno.js');
 const ttt = require('./src/ttt.js');
 const dg = require('./src/drawguess.js');
@@ -28,6 +35,20 @@ app.get(['/sequence', '/sequence/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'sequence', 'index.html')));
 app.get(['/ludo', '/ludo/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'ludo', 'index.html')));
+app.get(['/monopolydeal', '/monopolydeal/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'monopolydeal', 'index.html')));
+app.get(['/spyfall', '/spyfall/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'spyfall', 'index.html')));
+app.get(['/mafia', '/mafia/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'mafia', 'index.html')));
+app.get(['/skull', '/skull/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'skull', 'index.html')));
+app.get(['/sixnimmt', '/sixnimmt/', '/6nimmt', '/6nimmt/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'sixnimmt', 'index.html')));
+app.get(['/loveletter', '/loveletter/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'loveletter', 'index.html')));
+app.get(['/voicelounge', '/voicelounge/'], (req, res) =>
+  res.sendFile(path.join(__dirname, 'public', 'voicelounge', 'index.html')));
 app.get(['/uno', '/uno/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'uno', 'index.html')));
 app.get(['/ttt', '/ttt/'], (req, res) =>
@@ -48,6 +69,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const rooms = new Map(); // code -> room
 const CODE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_SEATS = 6;
+const maxSeats = room => room.type === 'mafia' ? 12 : room.type === 'sixnimmt' ? 10 : (room.type === 'skull' || room.type === 'loveletter') ? 6 : (room.type === 'spyfall' || room.type === 'voicelounge') ? 8 : room.type === 'monopolydeal' ? 5 : MAX_SEATS;
 const newReconnectToken = () => crypto.randomBytes(24).toString('base64url');
 
 function newCode() {
@@ -61,7 +83,7 @@ function createRoom(type) {
   do { code = newCode(); } while (rooms.has(code));
   const room = {
     code,
-    type: ['sequence', 'ludo', 'uno', 'ttt', 'drawguess', 'charades', 'tambola'].includes(type) ? type : 'sequence',
+    type: ['sequence', 'ludo', 'uno', 'ttt', 'drawguess', 'charades', 'tambola', 'monopolydeal', 'spyfall', 'mafia', 'skull', 'sixnimmt', 'loveletter', 'voicelounge'].includes(type) ? type : 'sequence',
     seats: [],          // {id, name, isBot, skill, token, ws|null, disconnected, autoPilot, team}
     hostId: null,
     game: null,         // engine state
@@ -101,8 +123,8 @@ let botCounter = 1;
 const BOT_NAMES = ['Nova', 'Chip', 'Ace', 'Pixel', 'Rex', 'Momo', 'Ziggy', 'Onyx', 'Bolt', 'Sage'];
 
 function addBot(room, skill) {
-  if (room.type === 'charades') return { ok: false, error: 'Charades is human-only — no bots. Invite a friend!' };
-  if (room.seats.length >= MAX_SEATS) return { ok: false, error: 'Room is full.' };
+  if (room.type === 'charades' || room.type === 'spyfall' || room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter' || room.type === 'voicelounge') return { ok: false, error: room.type === 'spyfall' ? 'Spyfall is human-only — invite at least two friends!' : room.type === 'mafia' ? 'Mafia is human-only — gather the village and invite real players!' : room.type === 'skull' ? 'Skull is for human players — invite friends to the table!' : (room.type === 'sixnimmt' || room.type === 'loveletter') ? 'This is a friends-only card game — invite players to the table!' : room.type === 'voicelounge' ? 'Voice Lounge needs real people with microphones — invite friends!' : 'Charades is human-only — no bots. Invite a friend!' };
+  if (room.seats.length >= maxSeats(room)) return { ok: false, error: 'Room is full.' };
   const id = 'bot' + botCounter++;
   room.seats.push({
     id, name: BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] + ' (bot)',
@@ -209,7 +231,7 @@ function tttPub(room) {
   };
 }
 
-function pubState(room) {
+function pubState(room, viewerSeatId) {
   const isLobby = !room.game;
   const st = {
     t: 'state',
@@ -232,6 +254,12 @@ function pubState(room) {
       (room.type === 'charades' && !room.game && room.seats.length >= 2),
   };
   if (room.type === 'ludo') return Object.assign(st, ludoPub(room));
+  if (room.type === 'monopolydeal') return room.game ? Object.assign(st, monopolyDeal.publicState(room.game, viewerSeatId, room.local)) : st;
+  if (room.type === 'spyfall') return room.game ? Object.assign(st, spyfall.publicState(room.game, viewerSeatId, room.local)) : st;
+  if (room.type === 'mafia') return room.game ? Object.assign(st, mafia.publicState(room.game, viewerSeatId, room.local)) : st;
+  if (room.type === 'skull') return room.game ? Object.assign(st, skull.publicState(room.game, viewerSeatId, room.local)) : st;
+  if (room.type === 'sixnimmt') return room.game ? Object.assign(st, sixnimmt.publicState(room.game, viewerSeatId, room.local)) : st;
+  if (room.type === 'loveletter') return room.game ? Object.assign(st, loveletter.publicState(room.game, viewerSeatId, room.local)) : st;
   if (room.type === 'uno') return Object.assign(st, unoPub(room));
   if (room.type === 'ttt') return Object.assign(st, tttPub(room));
   if (room.type === 'drawguess' || room.type === 'charades' || room.type === 'tambola') return st; // per-viewer fields added in viewerState
@@ -239,7 +267,7 @@ function pubState(room) {
 }
 
 function viewerState(room, viewerSeatId) {
-  const st = pubState(room);
+  const st = pubState(room, viewerSeatId);
   st.you = viewerSeatId;
   const viewerSeat = seatOf(room, viewerSeatId);
   st.rejoinToken = viewerSeat && !viewerSeat.isBot ? viewerSeat.token : null;
@@ -247,6 +275,16 @@ function viewerState(room, viewerSeatId) {
     st.rejoinCredentials = room.seats
       .filter(seat => !seat.isBot && seat.token)
       .map(seat => ({ seatId: seat.id, name: seat.name, token: seat.token }));
+  }
+  if (room.type === 'spyfall') {
+    st.yourTurn = room.game ? room.game.phase === 'playing' && st.active === viewerSeatId : false;
+    return st;
+  }
+  if (room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter') return st;
+  if (room.type === 'monopolydeal') {
+    st.yourTurn = room.game ? room.game.phase === 'playing' && st.turn === viewerSeatId : false;
+    if (room.game && room.local) st.yourTurn = room.game.phase === 'playing';
+    return st;
   }
   if (room.type === 'ludo') {
     st.hand = [];
@@ -383,6 +421,12 @@ function sendErr(ws, msg) {
 
 function currentSeat(room) {
   if (!room.game || room.game.phase !== 'playing') return null;
+  if (room.type === 'spyfall' || room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter') return null;
+  if (room.type === 'monopolydeal') {
+    const g = room.game;
+    const id = g.pendingPayment ? g.pendingPayment.to : g.pendingRent ? g.pendingRent.from : g.pendingDiscard ? g.pendingDiscard.seat : g.seats[g.turnIdx].id;
+    return g.seats.find(x => x.id === id);
+  }
   if (room.type === 'ludo') return room.game.seats[room.game.turnIdx];
   if (room.type === 'uno') return room.game.seats[room.game.turnIdx];
   if (room.type === 'ttt') return room.game.seats[room.game.turnIdx];
@@ -440,6 +484,17 @@ function ludoBotStep(room) {
   }
 }
 
+
+function monopolyDealBotStep(room) {
+  const seat = currentSeat(room);
+  if (!seat) return;
+  const action = monopolyDeal.botMove(room.game, seat.id, seat.skill);
+  if (!action) { scheduleBot(room); return; }
+  const r = monopolyDeal.apply(room.game, seat.id, action);
+  if (r.ok) { broadcast(room); if (room.game.phase === 'playing') scheduleBot(room); }
+  else { console.warn('[monopolydeal bot]', r.error); scheduleBot(room); }
+}
+
 function unoBotStep(room) {
   const s = currentSeat(room);
   const g = room.game;
@@ -469,13 +524,14 @@ function tttBotStep(room) {
 }
 
 function scheduleBot(room) {
-  if (room.type === 'drawguess' || room.type === 'charades' || room.type === 'tambola') return; // no bot turns for these
+  if (room.type === 'drawguess' || room.type === 'charades' || room.type === 'tambola' || room.type === 'spyfall' || room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter') return; // no bot turns for these
   if (room.botTimer || !isBotTurn(room)) return;
   const delay = 700 + Math.random() * 900;
   room.botTimer = setTimeout(() => {
     room.botTimer = null;
     if (!isBotTurn(room)) return;
-    if (room.type === 'ludo') ludoBotStep(room);
+    if (room.type === 'monopolydeal') monopolyDealBotStep(room);
+    else if (room.type === 'ludo') ludoBotStep(room);
     else if (room.type === 'uno') unoBotStep(room);
     else if (room.type === 'ttt') tttBotStep(room);
     else seqBotStep(room);
@@ -628,11 +684,31 @@ function tbStartTimers(room) {
   }
 }
 
+/* ---------------- Spyfall round timer ---------------- */
+function spyStopTimer(room) { if (room.spyTimer) { clearTimeout(room.spyTimer); room.spyTimer = null; } }
+function spyStartTimer(room) {
+  spyStopTimer(room);
+  const tick = () => {
+    room.spyTimer = null;
+    if (!room.game || room.type !== 'spyfall' || room.game.phase !== 'playing') return;
+    const ended = spyfall.checkTimeout(room.game, Date.now());
+    if (ended) { room.lastActive = Date.now(); broadcast(room); return; }
+    room.spyTimer = setTimeout(tick, Math.max(250, room.game.endsAt - Date.now()));
+  };
+  room.spyTimer = setTimeout(tick, Math.max(250, room.game.endsAt - Date.now()));
+}
+
 /* ---------------- game lifecycle ---------------- */
 
 function startGame(room) {
   const seats = room.seats.map(s => ({ id: s.id, name: s.name, isBot: s.isBot, skill: s.skill, team: s.team }));
-  room.game = room.type === 'ludo' ? ludo.createGame({ seats })
+  room.game = room.type === 'sixnimmt' ? sixnimmt.createGame({ seats }, Date.now())
+    : room.type === 'loveletter' ? loveletter.createGame({ seats }, Date.now())
+    : room.type === 'skull' ? skull.createGame({ seats }, Date.now())
+    : room.type === 'mafia' ? mafia.createGame({ seats }, Date.now())
+    : room.type === 'spyfall' ? spyfall.createGame({ seats }, Date.now())
+    : room.type === 'monopolydeal' ? monopolyDeal.createGame({ seats })
+    : room.type === 'ludo' ? ludo.createGame({ seats })
     : room.type === 'uno' ? uno.createGame({ seats })
     : room.type === 'ttt' ? ttt.createGame({ seats })
     : room.type === 'drawguess' ? dg.createGame({ seats, local: room.local }, Date.now())
@@ -651,6 +727,7 @@ function startGame(room) {
   if (room.type === 'drawguess') { dgStartTimers(room); return; }
   if (room.type === 'charades') { chStartTimers(room); return; }
   if (room.type === 'tambola') { tbStartTimers(room); return; }
+  if (room.type === 'spyfall') { spyStartTimer(room); return; }
   scheduleBot(room);
 }
 
@@ -669,6 +746,7 @@ function hostTransfer(room) {
 
 function destroyRoom(room) {
   endBotChain(room);
+  spyStopTimer(room);
   dgStopTimers(room);
   chStopTimers(room);
   tbStopTimers(room);
@@ -741,7 +819,7 @@ wss.on('connection', (ws) => {
           return;
         }
         if (room.game) { sendErr(ws, 'Game in progress — the room is locked until a rematch.'); return; }
-        if (room.seats.length >= MAX_SEATS) { sendErr(ws, 'Room is full (6 players max).'); return; }
+        if (room.seats.length >= maxSeats(room)) { sendErr(ws, 'Room is full (' + maxSeats(room) + ' players max).'); return; }
         const id = newSeatId();
         room.seats.push({ id, name, isBot: false, skill: 'pro', token: token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
         if (!room.hostId) room.hostId = id;
@@ -831,7 +909,9 @@ wss.on('connection', (ws) => {
       }
       case 'start': {
         if (!room || !mySeat || mySeat.id !== room.hostId || room.game) return;
-        if (room.seats.length < 2) { sendErr(ws, 'Need at least 2 players (add a bot or share the link).'); return; }
+        if (room.type === 'voicelounge') { sendErr(ws, 'Voice Lounge is live as soon as friends join; it does not need a start button.'); return; }
+        const minPlayers = room.type === 'mafia' ? 5 : (room.type === 'spyfall' || room.type === 'skull') ? 3 : 2;
+        if (room.seats.length < minPlayers) { sendErr(ws, room.type === 'mafia' ? 'Mafia needs at least 5 players.' : room.type === 'spyfall' ? 'Spyfall needs at least 3 players.' : room.type === 'skull' ? 'Skull needs at least 3 players.' : 'Need at least 2 players (add a bot or share the link).'); return; }
         startGame(room);
         broadcast(room);
         break;
@@ -839,13 +919,14 @@ wss.on('connection', (ws) => {
       case 'quickPlay': {
         // "Play with bots": create a room, fill it with bots, start instantly
         if (ws.roomCode) return;
+        if (['spyfall','mafia','skull','sixnimmt','loveletter','voicelounge'].includes(msg.game)) { const why = msg.game === 'mafia' ? 'Mafia is human-only — create a village and invite at least four friends.' : msg.game === 'skull' ? 'Skull is for friends — create a table and invite at least two players.' : msg.game === 'sixnimmt' ? '6 nimmt! is best with real players — create a table and invite friends.' : msg.game === 'loveletter' ? 'Love Letter is best with real players — create a court and invite friends.' : msg.game === 'voicelounge' ? 'Voice Lounge requires real friends with microphones.' : 'Spyfall is for real people — create a friends room and invite at least two players.'; sendErr(ws, why); return; }
         const room = createRoom(msg.game);
         const id = newSeatId();
         room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
         room.hostId = id;
         ws.roomCode = room.code;
         ws.seatId = id;
-        const maxBots = room.type === 'ludo' ? 3 : room.type === 'ttt' ? 1 : room.type === 'charades' ? 0 : 5; // ludo=4p max, ttt=2p max, charades=no bots
+        const maxBots = room.type === 'monopolydeal' ? 4 : room.type === 'ludo' ? 3 : room.type === 'ttt' ? 1 : room.type === 'charades' ? 0 : 5; // monopoly deal=5p max, ludo=4p, ttt=2p, charades=no bots
         const wantBots = parseInt(msg.bots, 10);
         const bots = Math.min(maxBots, Math.max(room.type === 'charades' ? 0 : 1, Number.isFinite(wantBots) ? wantBots : (room.type === 'charades' ? 0 : 2)));
         const skill = msg.skill === 'chill' ? 'chill' : 'pro';
@@ -861,9 +942,12 @@ wss.on('connection', (ws) => {
       case 'localPlay': {
         // "Same device" hotseat: every seat is controlled by this one device
         if (ws.roomCode) return;
+        if (msg.game === 'voicelounge') { sendErr(ws, 'Live voice rooms require separate devices; pass-and-play is not available.'); return; }
+        const localCap = msg.game === 'mafia' ? 12 : msg.game === 'sixnimmt' ? 10 : (msg.game === 'skull' || msg.game === 'loveletter') ? 6 : msg.game === 'spyfall' ? 8 : msg.game === 'monopolydeal' ? 5 : MAX_SEATS;
         const names = (Array.isArray(msg.names) ? msg.names : [])
-          .map(sanitizeName).filter(Boolean).slice(0, MAX_SEATS);
-        if (names.length < 2) { sendErr(ws, 'Need at least 2 players.'); return; }
+          .map(sanitizeName).filter(Boolean).slice(0, localCap);
+        const localMin = msg.game === 'mafia' ? 5 : (msg.game === 'spyfall' || msg.game === 'skull') ? 3 : 2;
+        if (names.length < localMin) { sendErr(ws, msg.game === 'mafia' ? 'Mafia needs at least 5 players.' : msg.game === 'spyfall' ? 'Spyfall needs at least 3 players.' : msg.game === 'skull' ? 'Skull needs at least 3 players.' : 'Need at least 2 players.'); return; }
         const room = createRoom(msg.game);
         room.local = true;
         if (msg.rounds) room.roundsPerTeam = Math.max(1, Math.min(5, +msg.rounds || 3));
@@ -934,6 +1018,81 @@ wss.on('connection', (ws) => {
         }
         const action = msg.t === 'roll' ? { t: 'roll' } : { t: 'move', token: msg.token };
         const r = ludo.apply(room.game, seatId, action);
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now();
+        broadcast(room);
+        scheduleBot(room);
+        break;
+      }
+      // ---- Spyfall actions ----
+      case 'spyAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'spyfall') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) {
+          const asSeat = seatOf(room, String(msg.as));
+          if (asSeat) seatId = asSeat.id;
+        }
+        const r = spyfall.apply(room.game, seatId, msg.action || {}, Date.now());
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now();
+        if (room.game.phase === 'over') spyStopTimer(room);
+        broadcast(room);
+        break;
+      }
+      // ---- 6 nimmt! actions ----
+      case 'sixnimmtAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'sixnimmt') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) { const asSeat = seatOf(room, String(msg.as)); if (asSeat) seatId = asSeat.id; }
+        if (room.local && sixnimmt.localActor(room.game) !== seatId) { sendErr(ws, 'Pass the device to the next player.'); return; }
+        const r = sixnimmt.apply(room.game, seatId, msg.action || {});
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now(); broadcast(room); break;
+      }
+      // ---- Love Letter actions ----
+      case 'loveletterAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'loveletter') return;
+        if (room.game.phase === 'roundOver' && mySeat.id !== room.hostId) { sendErr(ws, 'Wait for the host to deal the next round.'); return; }
+        let seatId = mySeat.id;
+        if (room.local && msg.as) { const asSeat = seatOf(room, String(msg.as)); if (asSeat) seatId = asSeat.id; }
+        if (room.local && loveletter.localActor(room.game) !== seatId && room.game.phase !== 'roundOver') { sendErr(ws, 'Pass the device to the active player.'); return; }
+        const r = loveletter.apply(room.game, seatId, msg.action || {});
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now(); broadcast(room); break;
+      }
+      // ---- Skull actions ----
+      case 'skullAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'skull') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) { const asSeat = seatOf(room, String(msg.as)); if (asSeat) seatId = asSeat.id; }
+        if (room.local && skull.localActor(room.game) !== seatId) { sendErr(ws, 'Pass the device to the player with the active turn.'); return; }
+        const r = skull.apply(room.game, seatId, msg.action || {});
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now();
+        broadcast(room);
+        break;
+      }
+      // ---- Mafia / Werewolf actions ----
+      case 'mafiaAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'mafia') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) { const asSeat = seatOf(room, String(msg.as)); if (asSeat) seatId = asSeat.id; }
+        if (room.local && mafia.nextLocalActor(room.game) !== seatId) { sendErr(ws, 'Pass the device to the next living player.'); return; }
+        const r = mafia.apply(room.game, seatId, msg.action || {});
+        if (!r.ok) { sendErr(ws, r.error); return; }
+        room.lastActive = Date.now();
+        broadcast(room);
+        break;
+      }
+      // ---- Monopoly Deal actions ----
+      case 'dealAction': {
+        if (!room || !mySeat || !room.game || room.type !== 'monopolydeal') return;
+        let seatId = mySeat.id;
+        if (room.local && msg.as) {
+          const asSeat = seatOf(room, String(msg.as));
+          if (asSeat) seatId = asSeat.id;
+        }
+        const r = monopolyDeal.apply(room.game, seatId, msg.action || {});
         if (!r.ok) { sendErr(ws, r.error); return; }
         room.lastActive = Date.now();
         broadcast(room);
@@ -1137,6 +1296,18 @@ wss.on('connection', (ws) => {
         tbSchedule(room);
         break;
       }
+      case 'voiceSignal': {
+        if (!room || !mySeat || room.type !== 'voicelounge' || room.local) return;
+        const target = seatOf(room, String(msg.to || ''));
+        const signalType = String(msg.signalType || '');
+        if (!target || target.id === mySeat.id || target.isBot || target.disconnected || !target.ws || target.ws.readyState !== 1) return;
+        if (!['offer', 'answer', 'candidate'].includes(signalType) || !msg.signal || typeof msg.signal !== 'object') return;
+        let signalJson;
+        try { signalJson = JSON.stringify(msg.signal); } catch (_) { return; }
+        if (signalJson.length > 24000) { sendErr(ws, 'Voice connection setup message was too large.'); return; }
+        target.ws.send(JSON.stringify({ t: 'voiceSignal', from: mySeat.id, signalType, signal: msg.signal }));
+        break;
+      }
       case 'voiceMessage': {
         if (!room || !mySeat || room.type !== 'sequence' || room.local || !room.game || room.game.phase !== 'playing') return;
         const audio = typeof msg.audio === 'string' ? msg.audio : '';
@@ -1175,6 +1346,7 @@ wss.on('connection', (ws) => {
       }
       case 'chat': {
         if (!room || !mySeat) return;
+        if (room.type === 'mafia' && (!room.game || room.game.phase !== 'day' || !room.game.seats.find(p => p.id === mySeat.id)?.alive)) return;
         const text = String(msg.text || '').replace(/[<>&]/g, '').trim().slice(0, 200);
         if (!text) return;
         const now = Date.now();

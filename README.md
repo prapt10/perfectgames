@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/screenshots/banner.png" alt="Perfect Games — 7 instant multiplayer browser games" width="100%">
+<img src="docs/screenshots/banner.png" alt="Perfect Games — 14 instant multiplayer browser games" width="100%">
 
-**Seven classic multiplayer games that run in the browser — no sign-up, no downloads, no database.**
+**Fourteen classic multiplayer games that run in the browser — no sign-up, no downloads, no database.**
 
-Sequence · Ludo · UNO · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambola/Housie
+Sequence · Ludo · UNO · Monopoly Deal · Spyfall · Mafia / Werewolf · Skull · 6 nimmt! · Love Letter · Voice Lounge · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambola/Housie
 
 [![Node](https://img.shields.io/badge/node-%3E%3D18-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express)](https://expressjs.com)
@@ -67,6 +67,13 @@ Sequence · Ludo · UNO · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambo
 | **Sequence** | `/sequence` | 2–6 | Play cards, place chips, first to two 5-in-a-rows wins. Wild & one-eyed Jacks. |
 | **Ludo** | `/ludo` | 2–4 | Roll, capture, race home. 3D dice, smooth token glides. |
 | **UNO** | `/uno` | 2–6 | Match colors & numbers, skip/reverse/+2/+4, call UNO! |
+| **Monopoly Deal** | `/monopolydeal` | 2–5 | Build three different property sets, bank money, charge rent, and play action cards. |
+| **Spyfall** | `/spyfall` | 3–8 | Find the spy with questions and bluffing — or let the spy guess the secret location. |
+| **Mafia / Werewolf** | `/mafia` | 5–12 | Secret Werewolf, Seer, Doctor & Villager roles. Hunt at night, discuss by day, and vote in secret. |
+| **Skull** | `/skull` | 3–6 | Place roses and hidden skulls, bid bravely, and win two challenges without hitting a skull. |
+| **6 nimmt!** | `/sixnimmt` | 2–10 | Choose cards simultaneously, build rows, and take as few bullheads as possible. |
+| **Love Letter** | `/loveletter` | 2–6 | Play one card per turn, protect your hand, and earn favor tokens through deduction. |
+| **Voice Lounge** | `/voicelounge` | 2–8 | Live peer-to-peer voice chat with Open Mic and Push-to-Talk controls. No audio is recorded or stored. |
 | **Tic-Tac-Toe** | `/ttt` | 2 | Instant classic with an unbeatable Pro bot. |
 | **Draw & Guess** | `/drawguess` | 2–6 | Draw a secret word on a live canvas; fastest guessers score most. |
 | **Dumb Charades** | `/charades` | 2 teams | 200+ Hindi movies & songs. Act it out, teammates guess. |
@@ -74,7 +81,7 @@ Sequence · Ludo · UNO · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambo
 
 Every game offers **three ways to play**:
 
-- 🤖 **Play with Bots** — chill or pro bots fill the room instantly
+- 🤖 **Play with Bots** — chill or pro bots fill supported game rooms instantly
 - 👥 **Play with Friends → different devices** — room code + shareable link (with QR)
 - 📱 **Play with Friends → same device** — hotseat / pass-and-play party mode
 
@@ -141,7 +148,7 @@ that refit to any screen, and no horizontal overflow — verified in a real mobi
 ### Architecture notes
 - **Clients** (`public/<game>/`): mode-select → bot/friends/hotseat modals → lobby
   (room-code hero + copy/QR) → game → rematch. Shared assets in `public/shared/`.
-- **Engines** (`src/`): pure game rules — 7 games, each its own engine module.
+- **Engines** (`src/`): pure game rules for 13 games; Voice Lounge is a live WebRTC voice-room demo rather than a turn-based engine.
 - **Server** (`server.js`): rooms, seats, reconnects, bots scheduling, per-game timers
   (round clocks, auto number caller), per-viewer state builders.
 - **PWA layer** (`public/manifest.webmanifest`, `public/sw.js`, `public/shared/pwa.js`):
@@ -151,9 +158,10 @@ that refit to any screen, and no horizontal overflow — verified in a real mobi
 ### Testing (1,100+ assertions, `npm test`)
 | Suite | What it covers |
 |---|---|
-| `test/*-unit.js` | Engine rules for all 7 games (incl. 700+ Tambola ticket-shape checks) |
+| `test/*-unit.js` | Engine rules for 13 games (incl. 700+ Tambola ticket-shape checks) |
 | `test/*-dom.js`, `seq-ui.js` | Client rendering via **jsdom** with a mocked WebSocket (state → DOM → sent messages) |
-| `test/flow.js` | End-to-end against a live server (start it first) |
+| `test/cards-server.js` | Spawns a live server to verify online private hands, room setup, local handoffs, and actor-turn enforcement |
+| `test/flow.js` | Additional end-to-end flow against a live server (start it first) |
 | CI | GitHub Actions runs `npm ci && npm test` on every push ([workflow](.github/workflows/ci.yml)) |
 
 ---
@@ -177,7 +185,7 @@ Open http://localhost:8080 → pick a game → **Play with Bots** (instant) or
 ```
 ├── server.js              # Express + ws — rooms, reconnects, bots, timers
 ├── src/                   # Pure game engines (no I/O, unit-tested)
-│   ├── sequence.js  ludo.js  uno.js  ttt.js
+│   ├── sequence.js  ludo.js  uno.js  monopolydeal.js  ttt.js
 │   └── drawguess.js  charades.js  tambola.js
 ├── public/                # Zero-build frontends
 │   ├── index.html         # Hub

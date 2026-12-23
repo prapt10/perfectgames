@@ -692,6 +692,10 @@ input { font: inherit; color: var(--text); }
   color: var(--muted);
   text-transform: uppercase;
 }
+.tag.presence.online { color: #83e1b7; background: rgba(52, 211, 153, 0.11); border: 1px solid rgba(52, 211, 153, 0.24); }
+.tag.presence.offline { color: #ffb4a8; background: rgba(255, 107, 107, 0.1); border: 1px solid rgba(255, 107, 107, 0.24); }
+.tag.presence.at-table { color: var(--gold2); background: rgba(246, 196, 83, 0.1); border: 1px solid rgba(246, 196, 83, 0.2); }
+.tag.presence.bot { color: #a9c5ff; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.2); }
 .skill-btn {
   font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em;
   border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px;
@@ -1708,17 +1712,14 @@ input { font: inherit; color: var(--text); }
 .host-recovery-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .host-recovery-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 10px; }
 .sequence-cell {
-  border-color: var(--seq-color, #ffe36e) !important;
-  outline: 3px solid var(--seq-color, #ffe36e);
-  outline-offset: -3px;
-  box-shadow: inset 0 0 0 3px rgba(9, 15, 30, 0.95), inset 0 0 0 6px var(--seq-color, #ffe36e), 0 0 22px var(--seq-color, #ffe36e);
-  filter: brightness(0.82) contrast(1.18) saturate(1.15);
-  animation: sequencePulse 1.25s ease-in-out infinite;
+  /* Completed lines stay easy to find without competing with active-turn cues. */
+  border-color: #273147 !important;
+  outline: 2px solid #273147;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px rgba(17, 24, 39, 0.92);
+  filter: none;
+  animation: none;
   z-index: 1;
-}
-@keyframes sequencePulse {
-  0%, 100% { box-shadow: inset 0 0 0 3px rgba(9, 15, 30, 0.95), inset 0 0 0 6px var(--seq-color, #ffe36e), 0 0 16px var(--seq-color, #ffe36e); }
-  50% { box-shadow: inset 0 0 0 3px rgba(9, 15, 30, 0.95), inset 0 0 0 6px #fff6bf, 0 0 28px var(--seq-color, #ffe36e); }
 }
 .sequence-choice {
   outline: 2px dashed #22d3ee;

@@ -1327,10 +1327,14 @@ function renderPanel() {
       row.className = 'prow';
       const isTurn = S.st.phase === 'playing' && S.st.turn === s.id;
       const color = s.team >= 0 ? teamColor(s.team) : '#555';
+      const presence = S.st.isLocal ? 'At table' : (s.isBot ? 'Bot' : (s.connected === false ? 'Offline' : 'Online'));
+      const presenceClass = S.st.isLocal ? 'at-table' : (s.isBot ? 'bot' : (s.connected === false ? 'offline' : 'online'));
+      const presenceTitle = S.st.isLocal ? 'Same-device player' : (s.isBot ? 'Computer-controlled player' : (s.connected === false ? 'Disconnected or left the room' : 'Connected to the room'));
       const canRename = !s.isBot && (s.id === S.st.you || S.st.isLocal);
       row.innerHTML = `<span class="dot" style="background:${color}"></span>
         <span class="pname">${esc(s.name)} ${isTurn ? '▶' : ''}</span>
         <span class="pmeta">
+          <span class="tag presence ${presenceClass}" title="${presenceTitle}">${presence}</span>
           ${s.id === S.st.you ? '<span class="tag you">You</span>' : ''}
           ${s.isBot ? `<span class="tag bot">${s.skill === 'chill' ? 'Chill' : 'Pro'}</span>` : ''}
           ${s.autoPilot ? '<span class="tag afk">Auto</span>' : ''}
@@ -1481,8 +1485,9 @@ function updateVoiceRecordUi() {
 function renderChat() {
   const body = $('#panelBody');
   body.innerHTML = '';
+  let voiceBox = null;
   if (voiceMessageContext()) {
-    const voiceBox = document.createElement('section');
+    voiceBox = document.createElement('section');
     voiceBox.className = 'voice-message-card';
     const voiceStatus = document.createElement('div');
     voiceStatus.className = 'voice-message-status';
@@ -1519,7 +1524,6 @@ function renderChat() {
     note.className = 'voice-message-note';
     note.textContent = 'Hold, speak, then release to send (up to 15 seconds). Voice messages play for the other players.';
     voiceBox.appendChild(note);
-    body.appendChild(voiceBox);
   }
   const log = document.createElement('div');
   log.className = 'chat-log';
@@ -1554,7 +1558,6 @@ function renderChat() {
   const row = document.createElement('div');
   row.className = 'chat-input-row';
   row.innerHTML = `<input id="chatInput" maxlength="200" placeholder="Say hi…"><button class="primary small">Send</button>`;
-  body.appendChild(row);
   const inp = row.querySelector('input');
   const send = () => {
     const v = inp.value.trim();
@@ -1564,6 +1567,8 @@ function renderChat() {
   };
   row.querySelector('button').onclick = send;
   inp.onkeydown = e => { if (e.key === 'Enter') send(); };
+  body.appendChild(row);
+  if (voiceBox) body.appendChild(voiceBox);
   body.scrollTop = body.scrollHeight;
 }
 

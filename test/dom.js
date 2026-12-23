@@ -196,6 +196,9 @@ ok(document.querySelector('#gameView') && !document.querySelector('#gameView').c
 document.querySelector('.panel-tabs button[data-tab="chat"]').click();
 ok(document.querySelector('#voiceRecordButton') && document.querySelector('#voiceRecordButton').textContent === 'Hold to record', 'ongoing Sequence chat offers a hold-to-record voice message button');
 ok(document.querySelector('.voice-message-note').textContent.includes('release to send'), 'voice message controls explain hold-to-record behavior');
+const sendRow = document.querySelector('#panelBody .chat-input-row');
+const recordCard = document.querySelector('#panelBody .voice-message-card');
+ok(!!sendRow && !!recordCard && !!(sendRow.compareDocumentPosition(recordCard) & window.Node.DOCUMENT_POSITION_FOLLOWING), 'voice recorder is below Send so it stays reachable after new chat messages');
 document.querySelector('.panel-tabs button[data-tab="players"]').click();
 ok(!!document.querySelector('.host-recovery-card') && document.querySelector('.host-recovery-card').textContent.includes('friend-token-xyz'), 'host can see every human player’s personal recovery credentials');
 document.querySelector('[aria-label="Copy Friend reconnect token"]').click();
@@ -218,6 +221,14 @@ document.querySelector('[data-copy-kind="token"]').click();
 ok(window.copiedTexts.at(-1) === displayedToken, 'reconnect token copies from the Players tab');
 document.querySelector('[data-copy-kind="url"]').click();
 ok(window.copiedTexts.at(-1) === personalLink.href, 'full tokenized rejoin URL copies from the Players tab');
+MockWS.emit(mkState({ rejoinCredentials: [], seats: [
+  { id: 's1', name: 'Tester', isBot: false, skill: 'pro', connected: true, autoPilot: false, team: 0, handCount: 4 },
+  { id: 's2', name: 'Friend', isBot: false, skill: 'pro', connected: false, autoPilot: true, team: 1, handCount: 4 },
+] }));
+document.querySelector('.panel-tabs button[data-tab="players"]').click();
+ok(document.querySelector('.tag.presence.online')?.textContent === 'Online', 'Players tab marks connected players Online');
+ok(document.querySelector('.tag.presence.offline')?.textContent === 'Offline' && document.querySelector('.tag.presence.offline')?.title.includes('left'), 'Players tab marks disconnected or departed players Offline');
+ok(document.querySelector('#panelBody').textContent.includes('Auto'), 'offline players show when auto-play has taken over');
 ok(document.querySelectorAll('#board .cell').length === 100, 'board has 100 cells');
 ok(document.querySelectorAll('#board .cell.corner').length === 4, 'board has 4 free corners');
 ok(document.querySelectorAll('#board .cell .c-r').length === 192, 'every card shows corner ranks (2 per card)');
@@ -308,7 +319,10 @@ const seqPickState = mkState({
 });
 [30, 31, 32, 33, 34, 35].forEach(i => { seqPickState.board[i].chip = 0; });
 MockWS.emit(seqPickState);
-ok([30, 31, 32, 33, 34].every(i => document.querySelector(`.cell[data-i="${i}"]`).classList.contains('sequence-cell')), 'selected five-card segment gets a strong sequence highlight');
+ok([30, 31, 32, 33, 34].every(i => document.querySelector(`.cell[data-i="${i}"]`).classList.contains('sequence-cell')), 'completed five-card line remains visibly marked');
+const sequenceCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'sequence', 'style.css'), 'utf8');
+const sequenceRule = sequenceCss.match(/\.sequence-cell\s*\{([^}]*)\}/)?.[1] || '';
+ok(/border-color:\s*#273147/i.test(sequenceRule) && /animation:\s*none/i.test(sequenceRule) && /box-shadow:\s*inset/i.test(sequenceRule) && !/box-shadow:\s*[^;]*,\s*0\s+0\s+\d+px/i.test(sequenceRule), 'completed line uses a steady dark border with no glow or pulse');
 ok(!document.querySelector('.cell[data-i="35"]').classList.contains('sequence-cell'), 'extra card in the overlong line is not included in the selected sequence');
 document.querySelector('.cell[data-i="31"]').click();
 ok(document.querySelector('.cell[data-i="35"]').classList.contains('sequence-next-endpoint'), 'first endpoint highlights its matching far endpoint');
