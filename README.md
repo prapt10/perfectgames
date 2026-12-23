@@ -1,18 +1,10 @@
 <div align="center">
 
-<<<<<<< HEAD
 <img src="docs/screenshots/banner.png" alt="Perfect Games — 14 instant multiplayer browser games" width="100%">
 
 **Fourteen classic multiplayer games that run in the browser — no sign-up, no downloads, no database.**
 
-Sequence · Ludo · UNO · Monopoly Deal · Spyfall · Mafia / Werewolf · Skull · 6 nimmt! · Love Letter · Voice Lounge · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambola/Housie
-=======
-<img src="docs/screenshots/banner.png" alt="Perfect Games — 13 instant multiplayer browser games" width="100%">
-
-**Thirteen classic multiplayer games that run in the browser — no sign-up, no downloads, no database.**
-
-Sequence · Ludo · UNO · Monopoly Deal · Spyfall · Mafia / Werewolf · Skull · 6 nimmt! · Love Letter · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambola/Housie
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
+Sequence · Ludo · UNO · Monopoly Deal · Spyfall · Mafia / Werewolf · Skull · 6 nimmt! · Love Letter · Open Mic · Tic-Tac-Toe · Draw & Guess · Dumb Charades · Tambola/Housie
 
 [![Node](https://img.shields.io/badge/node-%3E%3D18-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express)](https://expressjs.com)
@@ -81,10 +73,7 @@ Sequence · Ludo · UNO · Monopoly Deal · Spyfall · Mafia / Werewolf · Skull
 | **Skull** | `/skull` | 3–6 | Place roses and hidden skulls, bid bravely, and win two challenges without hitting a skull. |
 | **6 nimmt!** | `/sixnimmt` | 2–10 | Choose cards simultaneously, build rows, and take as few bullheads as possible. |
 | **Love Letter** | `/loveletter` | 2–6 | Play one card per turn, protect your hand, and earn favor tokens through deduction. |
-<<<<<<< HEAD
-| **Voice Lounge** | `/voicelounge` | 2–8 | Live peer-to-peer voice chat with Open Mic and Push-to-Talk controls. No audio is recorded or stored. |
-=======
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
+| **Open Mic** | `/openmic` | 2–8 | Live peer-to-peer open-mic chat with a visible mute control. No audio is recorded or stored. |
 | **Tic-Tac-Toe** | `/ttt` | 2 | Instant classic with an unbeatable Pro bot. |
 | **Draw & Guess** | `/drawguess` | 2–6 | Draw a secret word on a live canvas; fastest guessers score most. |
 | **Dumb Charades** | `/charades` | 2 teams | 200+ Hindi movies & songs. Act it out, teammates guess. |
@@ -159,11 +148,7 @@ that refit to any screen, and no horizontal overflow — verified in a real mobi
 ### Architecture notes
 - **Clients** (`public/<game>/`): mode-select → bot/friends/hotseat modals → lobby
   (room-code hero + copy/QR) → game → rematch. Shared assets in `public/shared/`.
-<<<<<<< HEAD
-- **Engines** (`src/`): pure game rules for 13 games; Voice Lounge is a live WebRTC voice-room demo rather than a turn-based engine.
-=======
-- **Engines** (`src/`): pure game rules — 13 games, each its own engine module.
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
+- **Engines** (`src/`): pure game rules for 13 games; Open Mic is a live WebRTC voice-room demo rather than a turn-based engine.
 - **Server** (`server.js`): rooms, seats, reconnects, bots scheduling, per-game timers
   (round clocks, auto number caller), per-viewer state builders.
 - **PWA layer** (`public/manifest.webmanifest`, `public/sw.js`, `public/shared/pwa.js`):
@@ -173,11 +158,7 @@ that refit to any screen, and no horizontal overflow — verified in a real mobi
 ### Testing (1,100+ assertions, `npm test`)
 | Suite | What it covers |
 |---|---|
-<<<<<<< HEAD
 | `test/*-unit.js` | Engine rules for 13 games (incl. 700+ Tambola ticket-shape checks) |
-=======
-| `test/*-unit.js` | Engine rules for all 13 games (incl. 700+ Tambola ticket-shape checks) |
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
 | `test/*-dom.js`, `seq-ui.js` | Client rendering via **jsdom** with a mocked WebSocket (state → DOM → sent messages) |
 | `test/cards-server.js` | Spawns a live server to verify online private hands, room setup, local handoffs, and actor-turn enforcement |
 | `test/flow.js` | Additional end-to-end flow against a live server (start it first) |

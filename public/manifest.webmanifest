@@ -2,11 +2,7 @@
   "id": "/",
   "name": "Perfect Games \u2014 Free Multiplayer Games",
   "short_name": "Perfect Games",
-<<<<<<< HEAD
-  "description": "14 instant multiplayer games \u2014 Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf, Skull, 6 nimmt!, Love Letter, Voice Lounge, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola/Housie. No sign-up, no storage.",
-=======
-  "description": "13 instant multiplayer games \u2014 Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf, Skull, 6 nimmt!, Love Letter, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola/Housie. No sign-up, no storage.",
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
+  "description": "14 instant multiplayer games \u2014 Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf, Skull, 6 nimmt!, Love Letter, Open Mic, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola/Housie. No sign-up, no storage.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
@@ -183,12 +179,11 @@
           "type": "image/png"
         }
       ]
-<<<<<<< HEAD
     },
     {
-      "name": "Voice Lounge",
-      "short_name": "Voice",
-      "url": "/voicelounge?source=pwa",
+      "name": "Open Mic",
+      "short_name": "Open Mic",
+      "url": "/openmic?source=pwa",
       "icons": [
         {
           "src": "/icons/icon-96.png?v=2",
@@ -196,8 +191,6 @@
           "type": "image/png"
         }
       ]
-=======
->>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
     },
     {
       "name": "UNO",
