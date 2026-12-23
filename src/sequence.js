@@ -291,7 +291,6 @@ function bestWindowSets(windows, limit) {
 
 function sequencePlan(s, team, cell) {
   const allCandidates = [];
-  const replace = [];
   let hasOverlongLine = false;
   for (const component of completedComponents(s, team, cell)) {
     const windowCells = component.map(({ idx }) => WINDOWS[idx]);
@@ -303,15 +302,12 @@ function sequencePlan(s, team, cell) {
       : windowCells;
     if (!hasCorner && candidates.length > 1) hasOverlongLine = true;
 
-    if (component.length > 1) {
-      for (const existing of s.sequences[team]) {
-        if (windowCells.some(w => sameWindow(w, existing)) && !replace.some(w => sameWindow(w, existing))) replace.push(existing);
-      }
-    }
     allCandidates.push(...candidates);
   }
 
-  const fixed = s.sequences[team].filter(w => !replace.some(x => sameWindow(x, w)));
+  // Once recorded, a completed sequence remains fixed. Adding a chip beside
+  // or beyond it must not reopen the same line for another selection.
+  const fixed = s.sequences[team].map(w => w.slice());
   const candidates = allCandidates.filter(w =>
     !fixed.some(x => sameWindow(x, w)) && fixed.every(x => windowsCompatible(x, w)));
   const slots = Math.max(0, s.seqNeeded - fixed.length);

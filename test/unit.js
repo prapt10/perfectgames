@@ -236,29 +236,46 @@ t('two sequences needed for 2-player games', () => {
   assert.strictEqual(s.phase, 'playing'); // one chip alone never wins
 });
 
-t('6 in a row is only ONE sequence, not two (2-player game must not win)', () => {
+t('extending a completed 5-card line does not ask the player to select it again', () => {
   const s = mk(2); // 2 teams, needs 2 sequences
-  // pre-place 5 team-0 chips in a row (row 2, cols 1-5): one complete sequence
   const row = 2;
-  for (let c = 1; c <= 5; c++) s.board[row * 10 + c].chip = 0;
-  eng.recomputeSeqCount(s);
-  assert.strictEqual(s.seqCount[0], 1, 'sanity: 5-in-a-row is exactly 1 sequence');
+  const completed = [1, 2, 3, 4, 5].map(c => row * 10 + c);
+  for (const cell of completed) s.board[cell].chip = 0;
+  s.sequences[0] = [completed];
+  s.seqCount[0] = 1;
+  eng.lockAll(s);
 
-  // extend it to 6-in-a-row by playing the 6th consecutive cell (col 6)
+  // Add a sixth chip beyond the already completed line.
   const cell = row * 10 + 6;
   s.board[cell].key = '7H';
   s.hands.p0 = [{ uid: 'ext', key: '7H' }];
   const r = eng.apply(s, 'p0', { t: 'play', uid: 'ext', cell });
   assert.ok(r.ok, r.error);
 
-  assert.strictEqual(s.seqCount[0], 1, '6 consecutive chips still count as only 1 sequence');
-  assert.ok(s.pendingSequence, 'player chooses which five-card window represents the 6-run');
-  assert.strictEqual(s.pendingSequence.target, 1);
-  assert.ok(eng.selectSequence(s, 'p0', [row * 10 + 2, row * 10 + 6]).ok, 'player selects the right-hand window by its endpoints');
-  assert.deepStrictEqual(s.sequences[0], [[row * 10 + 2, row * 10 + 3, row * 10 + 4, row * 10 + 5, row * 10 + 6]]);
-  assert.ok(!s.locked.has(row * 10 + 1), 'the unselected extra chip is not locked as part of the sequence');
+  assert.strictEqual(s.seqCount[0], 1, '6 consecutive chips still count as one sequence');
+  assert.strictEqual(s.pendingSequence, null, 'a completed line is not reopened for selection');
+  assert.deepStrictEqual(s.sequences[0], [completed], 'the original five remain the counted sequence');
+  assert.ok(completed.every(i => s.locked.has(i)), 'the completed five stay protected');
+  assert.ok(!s.locked.has(cell), 'the extension chip is not silently added to the existing sequence');
   assert.strictEqual(s.phase, 'playing', '6-in-a-row must NOT win a 2-sequence game');
   assert.strictEqual(s.winner, null);
+});
+
+t('placing a chip in the middle asks only when it creates ambiguous new 5-card windows', () => {
+  const s = mk(2);
+  const row = 4;
+  // Four old chips on each side of a gap; this move completes both 5-windows.
+  for (const c of [0, 1, 3, 4, 5]) s.board[row * 10 + c].chip = 0;
+  const cell = row * 10 + 2;
+  s.board[cell].key = '7H';
+  s.hands.p0 = [{ uid: 'middle', key: '7H' }];
+  const r = eng.apply(s, 'p0', { t: 'play', uid: 'middle', cell });
+  assert.ok(r.ok, r.error);
+  assert.ok(s.pendingSequence, 'the newly placed middle chip completes two possible five-card windows');
+  assert.strictEqual(s.pendingSequence.target, 1);
+  assert.ok(eng.selectSequence(s, 'p0', [row * 10 + 1, row * 10 + 5]).ok);
+  assert.deepStrictEqual(s.sequences[0], [[row * 10 + 1, row * 10 + 2, row * 10 + 3, row * 10 + 4, row * 10 + 5]]);
+  assert.ok(!s.locked.has(row * 10), 'only the selected new five-card window is locked');
 });
 
 t('9 in a row legitimately makes two sequences (1-cell overlap allowed)', () => {
@@ -276,14 +293,13 @@ t('9 in a row legitimately makes two sequences (1-cell overlap allowed)', () => 
   s.hands.p0 = [{ uid: 'ninth', key: '9S' }];
   const r = eng.apply(s, 'p0', { t: 'play', uid: 'ninth', cell });
   assert.ok(r.ok, r.error);
-  assert.ok(s.pendingSequence, 'the player is prompted to choose windows in the overlong run');
-  assert.strictEqual(s.pendingSequence.target, 2, 'a 9-run can contribute two sequences');
-  assert.strictEqual(s.seqCount[0], 1, 'the original sequence remains counted until the player chooses');
-  assert.ok(eng.selectSequence(s, 'p0', [row * 10, row * 10 + 4]).ok, 'first endpoint pair selected');
-  assert.strictEqual(s.pendingSequence.target, 1, 'the second sequence is now requested');
-  assert.ok(eng.selectSequence(s, 'p0', [row * 10 + 4, row * 10 + 8]).ok, 'second endpoint pair selected');
-  assert.strictEqual(s.seqCount[0], 2, 'the two selected windows count as two sequences');
-  assert.strictEqual(s.phase, 'over', 'two selected sequences complete the win');
+  assert.strictEqual(s.pendingSequence, null, 'the existing window stays fixed and the only compatible new window is automatic');
+  assert.strictEqual(s.seqCount[0], 2, 'the existing and newly completed non-overlapping windows count');
+  assert.deepStrictEqual(s.sequences[0], [
+    [row * 10, row * 10 + 1, row * 10 + 2, row * 10 + 3, row * 10 + 4],
+    [row * 10 + 4, row * 10 + 5, row * 10 + 6, row * 10 + 7, row * 10 + 8],
+  ]);
+  assert.strictEqual(s.phase, 'over', 'two sequences complete the win');
   assert.strictEqual(s.winner, 0);
 });
 
