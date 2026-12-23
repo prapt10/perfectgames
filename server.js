@@ -47,8 +47,11 @@ app.get(['/sixnimmt', '/sixnimmt/', '/6nimmt', '/6nimmt/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'sixnimmt', 'index.html')));
 app.get(['/loveletter', '/loveletter/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'loveletter', 'index.html')));
+<<<<<<< HEAD
 app.get(['/voicelounge', '/voicelounge/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'voicelounge', 'index.html')));
+=======
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
 app.get(['/uno', '/uno/'], (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'uno', 'index.html')));
 app.get(['/ttt', '/ttt/'], (req, res) =>
@@ -69,7 +72,11 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 const rooms = new Map(); // code -> room
 const CODE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_SEATS = 6;
+<<<<<<< HEAD
 const maxSeats = room => room.type === 'mafia' ? 12 : room.type === 'sixnimmt' ? 10 : (room.type === 'skull' || room.type === 'loveletter') ? 6 : (room.type === 'spyfall' || room.type === 'voicelounge') ? 8 : room.type === 'monopolydeal' ? 5 : MAX_SEATS;
+=======
+const maxSeats = room => room.type === 'mafia' ? 12 : room.type === 'sixnimmt' ? 10 : (room.type === 'skull' || room.type === 'loveletter') ? 6 : room.type === 'spyfall' ? 8 : room.type === 'monopolydeal' ? 5 : MAX_SEATS;
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
 const newReconnectToken = () => crypto.randomBytes(24).toString('base64url');
 
 function newCode() {
@@ -83,7 +90,11 @@ function createRoom(type) {
   do { code = newCode(); } while (rooms.has(code));
   const room = {
     code,
+<<<<<<< HEAD
     type: ['sequence', 'ludo', 'uno', 'ttt', 'drawguess', 'charades', 'tambola', 'monopolydeal', 'spyfall', 'mafia', 'skull', 'sixnimmt', 'loveletter', 'voicelounge'].includes(type) ? type : 'sequence',
+=======
+    type: ['sequence', 'ludo', 'uno', 'ttt', 'drawguess', 'charades', 'tambola', 'monopolydeal', 'spyfall', 'mafia', 'skull', 'sixnimmt', 'loveletter'].includes(type) ? type : 'sequence',
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
     seats: [],          // {id, name, isBot, skill, token, ws|null, disconnected, autoPilot, team}
     hostId: null,
     game: null,         // engine state
@@ -123,7 +134,11 @@ let botCounter = 1;
 const BOT_NAMES = ['Nova', 'Chip', 'Ace', 'Pixel', 'Rex', 'Momo', 'Ziggy', 'Onyx', 'Bolt', 'Sage'];
 
 function addBot(room, skill) {
+<<<<<<< HEAD
   if (room.type === 'charades' || room.type === 'spyfall' || room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter' || room.type === 'voicelounge') return { ok: false, error: room.type === 'spyfall' ? 'Spyfall is human-only — invite at least two friends!' : room.type === 'mafia' ? 'Mafia is human-only — gather the village and invite real players!' : room.type === 'skull' ? 'Skull is for human players — invite friends to the table!' : (room.type === 'sixnimmt' || room.type === 'loveletter') ? 'This is a friends-only card game — invite players to the table!' : room.type === 'voicelounge' ? 'Voice Lounge needs real people with microphones — invite friends!' : 'Charades is human-only — no bots. Invite a friend!' };
+=======
+  if (room.type === 'charades' || room.type === 'spyfall' || room.type === 'mafia' || room.type === 'skull' || room.type === 'sixnimmt' || room.type === 'loveletter') return { ok: false, error: room.type === 'spyfall' ? 'Spyfall is human-only — invite at least two friends!' : room.type === 'mafia' ? 'Mafia is human-only — gather the village and invite real players!' : room.type === 'skull' ? 'Skull is for human players — invite friends to the table!' : (room.type === 'sixnimmt' || room.type === 'loveletter') ? 'This is a friends-only card game — invite players to the table!' : 'Charades is human-only — no bots. Invite a friend!' };
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
   if (room.seats.length >= maxSeats(room)) return { ok: false, error: 'Room is full.' };
   const id = 'bot' + botCounter++;
   room.seats.push({
@@ -909,7 +924,10 @@ wss.on('connection', (ws) => {
       }
       case 'start': {
         if (!room || !mySeat || mySeat.id !== room.hostId || room.game) return;
+<<<<<<< HEAD
         if (room.type === 'voicelounge') { sendErr(ws, 'Voice Lounge is live as soon as friends join; it does not need a start button.'); return; }
+=======
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
         const minPlayers = room.type === 'mafia' ? 5 : (room.type === 'spyfall' || room.type === 'skull') ? 3 : 2;
         if (room.seats.length < minPlayers) { sendErr(ws, room.type === 'mafia' ? 'Mafia needs at least 5 players.' : room.type === 'spyfall' ? 'Spyfall needs at least 3 players.' : room.type === 'skull' ? 'Skull needs at least 3 players.' : 'Need at least 2 players (add a bot or share the link).'); return; }
         startGame(room);
@@ -919,7 +937,11 @@ wss.on('connection', (ws) => {
       case 'quickPlay': {
         // "Play with bots": create a room, fill it with bots, start instantly
         if (ws.roomCode) return;
+<<<<<<< HEAD
         if (['spyfall','mafia','skull','sixnimmt','loveletter','voicelounge'].includes(msg.game)) { const why = msg.game === 'mafia' ? 'Mafia is human-only — create a village and invite at least four friends.' : msg.game === 'skull' ? 'Skull is for friends — create a table and invite at least two players.' : msg.game === 'sixnimmt' ? '6 nimmt! is best with real players — create a table and invite friends.' : msg.game === 'loveletter' ? 'Love Letter is best with real players — create a court and invite friends.' : msg.game === 'voicelounge' ? 'Voice Lounge requires real friends with microphones.' : 'Spyfall is for real people — create a friends room and invite at least two players.'; sendErr(ws, why); return; }
+=======
+        if (['spyfall','mafia','skull','sixnimmt','loveletter'].includes(msg.game)) { const why = msg.game === 'mafia' ? 'Mafia is human-only — create a village and invite at least four friends.' : msg.game === 'skull' ? 'Skull is for friends — create a table and invite at least two players.' : msg.game === 'sixnimmt' ? '6 nimmt! is best with real players — create a table and invite friends.' : msg.game === 'loveletter' ? 'Love Letter is best with real players — create a court and invite friends.' : 'Spyfall is for real people — create a friends room and invite at least two players.'; sendErr(ws, why); return; }
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
         const room = createRoom(msg.game);
         const id = newSeatId();
         room.seats.push({ id, name: sanitizeName(msg.name), isBot: false, skill: 'pro', token: msg.token || newReconnectToken(), ws, disconnected: false, autoPilot: false, team: -1 });
@@ -942,7 +964,10 @@ wss.on('connection', (ws) => {
       case 'localPlay': {
         // "Same device" hotseat: every seat is controlled by this one device
         if (ws.roomCode) return;
+<<<<<<< HEAD
         if (msg.game === 'voicelounge') { sendErr(ws, 'Live voice rooms require separate devices; pass-and-play is not available.'); return; }
+=======
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
         const localCap = msg.game === 'mafia' ? 12 : msg.game === 'sixnimmt' ? 10 : (msg.game === 'skull' || msg.game === 'loveletter') ? 6 : msg.game === 'spyfall' ? 8 : msg.game === 'monopolydeal' ? 5 : MAX_SEATS;
         const names = (Array.isArray(msg.names) ? msg.names : [])
           .map(sanitizeName).filter(Boolean).slice(0, localCap);

@@ -1,11 +1,19 @@
 {
   "name": "perfect-games",
   "version": "1.0.0",
+<<<<<<< HEAD
   "description": "\u2726 Perfect Games \u2014 14 instant multiplayer browser games (Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf, Skull, 6 nimmt!, Love Letter, Voice Lounge, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola/Housie). No sign-up, no database, no storage \u2014 rooms live in server memory and friends join via a room code or link. WebSockets, smart bots, pass-and-play, fully responsive.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "test": "node test/unit.js && node test/ludo-unit.js && node test/uno-unit.js && node test/monopolydeal-unit.js && node test/spyfall-unit.js && node test/mafia-unit.js && node test/skull-unit.js && node test/skull-dom.js && node test/sixnimmt-unit.js && node test/sixnimmt-dom.js && node test/loveletter-unit.js && node test/loveletter-dom.js && node test/cards-server.js && node test/voicelounge-dom.js && node test/voicelounge-server.js && node test/mafia-dom.js && node test/spyfall-dom.js && node test/ttt-unit.js && node test/seq-ui.js && node test/drawguess-unit.js && node test/dg-dom.js && node test/charades-unit.js && node test/ch-dom.js && node test/tambola-unit.js && node test/tb-dom.js && node test/dom.js"
+=======
+  "description": "\u2726 Perfect Games \u2014 13 instant multiplayer browser games (Sequence, Ludo, UNO, Monopoly Deal, Spyfall, Mafia / Werewolf, Skull, 6 nimmt!, Love Letter, Tic-Tac-Toe, Draw & Guess, Dumb Charades, Tambola/Housie). No sign-up, no database, no storage \u2014 rooms live in server memory and friends join via a room code or link. WebSockets, smart bots, pass-and-play, fully responsive.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/unit.js && node test/ludo-unit.js && node test/uno-unit.js && node test/monopolydeal-unit.js && node test/spyfall-unit.js && node test/mafia-unit.js && node test/skull-unit.js && node test/skull-dom.js && node test/sixnimmt-unit.js && node test/sixnimmt-dom.js && node test/loveletter-unit.js && node test/loveletter-dom.js && node test/cards-server.js && node test/mafia-dom.js && node test/spyfall-dom.js && node test/ttt-unit.js && node test/seq-ui.js && node test/drawguess-unit.js && node test/dg-dom.js && node test/charades-unit.js && node test/ch-dom.js && node test/tambola-unit.js && node test/tb-dom.js && node test/dom.js"
+>>>>>>> 4126e2ce04942fb54d5554167aea0862d7ef9908
   },
   "keywords": [
     "games",
